@@ -11,6 +11,16 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
     env:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
     steps:
@@ -21,6 +31,8 @@ jobs:
       - run: npm install
       - run: npm run db:validate
       - run: npm run build
+      - run: npm run db:migrate
+      - run: npx prisma migrate status
       - run: node --test test/*.test.cjs
       - run: mkdir -p /tmp/erp-migration
       - run: npx prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script > /tmp/erp-migration/migration.sql
