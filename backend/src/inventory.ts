@@ -2,6 +2,7 @@ import { PrismaClient, Prisma } from '@prisma/client';
 import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { readSession } from './auth';
 import { allowed } from './access';
+import {merchandise,allocate,importTax,landedCost} from './finance';
 const zero = new Prisma.Decimal(0);
 function positive(value: string, scale: number) {
  let n: Prisma.Decimal;
@@ -19,10 +20,15 @@ export class InventoryService {
  if(!allowed(user.role,'warehouse',action)) throw new ForbiddenException();
  return user;
  }
+ async warehouses(token:string){await this.authorize(token,'read');return this.db.warehouse.findMany({orderBy:{code:'asc'}});}
+ async createWarehouse(token:string,input:{code:string;name:string}){const u=await this.authorize(token,'write');if(u.role!=='ADMIN')throw new ForbiddenException();if(typeof input.code!=='string'||typeof input.name!=='string'||!input.code.trim()||!input.name.trim()||input.code.length>100||input.name.length>500)throw new BadRequestException('Invalid warehouse');return this.db.$transaction(async tx=>{const w=await tx.warehouse.create({data:{code:input.code.trim(),name:input.name.trim()}});await tx.audit.create({data:{userId:u.id,action:'CREATE',entity:'Warehouse',entityId:w.id}});return w;});}
+ async movements(token:string,warehouseId:string,page=1){await this.authorize(token,'read');if(!Number.isSafeInteger(page)||page<1||page>100000)throw new BadRequestException('Invalid page');return this.db.stockMovement.findMany({where:{warehouseId},include:{product:true},orderBy:[{date:'desc'},{id:'desc'}],skip:(page-1)*50,take:50});}
  async balances(token:string,warehouseId:string) {
  await this.authorize(token,'read');
- const rows=await this.db.stockMovement.groupBy({by:['productId'],where:{warehouseId},_sum:{quantitySigned:true}});
- return rows.map(r=>({productId:r.productId,quantity:r._sum.quantitySigned??zero}));
+ const rows=await this.db.stockMovement.findMany({where:{warehouseId},include:{product:true}});
+ const map=new Map<string,{product:typeof rows[number]['product'];quantity:Prisma.Decimal;value:Prisma.Decimal}>();
+ for(const r of rows){const x=map.get(r.productId)??{product:r.product,quantity:zero,value:zero};x.quantity=x.quantity.plus(r.quantitySigned);x.value=x.value.plus(r.quantitySigned.mul(r.unitCost));map.set(r.productId,x);}
+ return Array.from(map.values()).map(x=>({...x,unitCost:x.quantity.gt(0)?x.value.div(x.quantity):null}));
  }
  async post(token:string,input:{reference:string;productId:string;warehouseId:string;lineId?:string;direction:'IN'|'OUT';quantity:string;unitCost?:string}) {
  const user=await this.authorize(token,'write');
@@ -33,17 +39,26 @@ export class InventoryService {
  if(!product) throw new BadRequestException('Unknown product');
  const warehouse=await tx.warehouse.findUnique({where:{id:input.warehouseId}});
  if(!warehouse) throw new BadRequestException('Unknown warehouse');
+ let linkedCost:Prisma.Decimal|undefined;
  if(input.lineId) {
  const line=await tx.orderLine.findUnique({where:{id:input.lineId},include:{order:true,movements:true}});
  if(!line||line.productId!==input.productId||line.order.status==='CANCELLED'||line.order.status==='COMPLETED'||(line.order.direction==='IMPORT')!==(input.direction==='IN')) throw new BadRequestException('Invalid order line');
  const moved=line.movements.reduce((s,m)=>s.plus(m.quantitySigned.abs()),zero);
  if(moved.plus(quantity).gt(line.quantity)) throw new BadRequestException('Movement exceeds order quantity');
+ if(input.direction==='IN'){
+ const order=await tx.tradeOrder.findUniqueOrThrow({where:{id:line.orderId},include:{lines:{include:{tax:true},orderBy:{id:'asc'}},logistics:true}});
+ const goods=order.lines.map(l=>merchandise(l.quantity,l.unitPrice,order.exchangeRate).minus(l.discountVnd));
+ const shares=allocate(order.logistics.reduce((s,l)=>s.plus(l.amountVnd),zero),goods);
+ const i=order.lines.findIndex(l=>l.id===line.id),tax=order.lines[i].tax;
+ if(!tax)throw new BadRequestException('Import tax must be recorded first');
+ linkedCost=landedCost(goods[i],shares[i],importTax(tax.customsValue,tax.dutyRate,tax.otherTax,tax.vatRate,tax.nonDeductibleVat).costTax,line.quantity).unitCost.toDecimalPlaces(4);
+ }
  } else if(user.role!=='ADMIN') throw new ForbiddenException('Unlinked adjustments require administrator');
  const rows=await tx.stockMovement.findMany({where:{productId:input.productId,warehouseId:input.warehouseId},select:{quantitySigned:true,unitCost:true}});
  const balance=rows.reduce((s,m)=>s.plus(m.quantitySigned),zero);
  const value=rows.reduce((s,m)=>s.plus(m.quantitySigned.mul(m.unitCost)),zero);
  if(input.direction==='OUT'&&quantity.gt(balance)) throw new BadRequestException('Insufficient stock');
- const unitCost=input.direction==='IN'?positive(input.unitCost??'',4):value.div(balance).toDecimalPlaces(4);
+ const unitCost=input.direction==='IN'?(linkedCost??positive(input.unitCost??'',4)):(quantity.eq(balance)?value.div(quantity):value.div(balance)).toDecimalPlaces(4);
  if(!unitCost.isFinite()||unitCost.lt(0)) throw new BadRequestException('Invalid inventory valuation');
  const movement=await tx.stockMovement.create({data:{reference:input.reference.trim(),productId:input.productId,warehouseId:input.warehouseId,lineId:input.lineId,date:new Date(),quantitySigned:input.direction==='IN'?quantity:quantity.neg(),unitCost}});
  await tx.audit.create({data:{userId:user.id,action:'POST_STOCK',entity:'StockMovement',entityId:movement.id}});
