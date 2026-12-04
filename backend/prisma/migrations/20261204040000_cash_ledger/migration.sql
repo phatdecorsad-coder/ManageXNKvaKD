@@ -1,0 +1,3 @@
+CREATE TABLE "CashAccount" ("id" TEXT PRIMARY KEY,"code" TEXT NOT NULL UNIQUE,"name" TEXT NOT NULL,"kind" TEXT NOT NULL CHECK ("kind" IN ('CASH','BANK')),"openedAt" TIMESTAMP(3) NOT NULL,"opening" DECIMAL(20,2) NOT NULL CHECK ("opening">=0));
+CREATE TABLE "CashEntry" ("id" TEXT PRIMARY KEY,"reference" TEXT NOT NULL UNIQUE,"accountId" TEXT NOT NULL REFERENCES "CashAccount"("id") ON DELETE RESTRICT ON UPDATE CASCADE,"date" TIMESTAMP(3) NOT NULL,"amount" DECIMAL(20,2) NOT NULL CHECK ("amount"<>0),"description" TEXT NOT NULL,"source" TEXT NOT NULL,"sourceId" TEXT, UNIQUE ("source","sourceId"));
+CREATE INDEX "CashEntry_accountId_date_idx" ON "CashEntry"("accountId","date");
