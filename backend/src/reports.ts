@@ -42,8 +42,12 @@ export class ReportsService {
  }
  async lowStock(token:string) {
  await this.auth(token);
- const [products,balances]=await this.db.$transaction([this.db.product.findMany({where:{minimumStock:{not:null}},select:{id:true,sku:true,name:true,minimumStock:true}}),this.db.stockMovement.groupBy({by:['productId'],_sum:{quantitySigned:true}})],{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
- const map=new Map(balances.map(b=>[b.productId,b._sum.quantitySigned??zero]));
+ const [products,balances]=await this.db.$transaction(async tx=>{
+ const products=await tx.product.findMany({where:{minimumStock:{not:null}},select:{id:true,sku:true,name:true,minimumStock:true}});
+ const balances=await tx.stockMovement.groupBy({by:['productId'],_sum:{quantitySigned:true}});
+ return [products,balances] as const;
+ },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ const map=new Map(balances.map(b=>[b.productId,b._sum?.quantitySigned??zero]));
  return products.map(p=>({...p,quantity:map.get(p.id)??zero})).filter(p=>p.minimumStock!==null&&p.quantity.lt(p.minimumStock));
  }
 }
