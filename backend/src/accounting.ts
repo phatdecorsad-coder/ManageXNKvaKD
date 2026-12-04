@@ -61,11 +61,24 @@ export class AccountingService {
  async expense(token:string,input:{reference:string;date:string;category:string;description:string;netAmount:string;nonDeductibleVat?:string;paidAmount?:string}) {
  const u=await this.auth(token,'write');
  const netAmount=money(input.netAmount),nonDeductibleVat=money(input.nonDeductibleVat??0),paidAmount=money(input.paidAmount??0);
+ if(netAmount.plus(nonDeductibleVat).isZero())throw new BadRequestException('Expense must be positive');
  return this.db.$transaction(async tx=>{
  const e=await tx.operatingExpense.create({data:{reference:required(input.reference,100),date:validDate(input.date),category:required(input.category),description:required(input.description,1000),netAmount,nonDeductibleVat,paidAmount}});
  await tx.audit.create({data:{userId:u.id,action:'POST_EXPENSE',entity:'OperatingExpense',entityId:e.id}});
  return e;
  });
+ }
+ async expenses(token:string,from:string,to:string,page=1,category=''){
+ await this.auth(token,'read');
+ const gte=validDate(from),lt=validDate(to);
+ if(gte>=lt||!Number.isSafeInteger(page)||page<1||page>100000||category.length>200)throw new BadRequestException('Invalid filter');
+ const where={date:{gte,lt},...(category?{category}:{})};
+ return this.db.$transaction(async tx=>{
+ const items=await tx.operatingExpense.findMany({where,orderBy:[{date:'desc'},{id:'desc'}],skip:(page-1)*50,take:50});
+ const count=await tx.operatingExpense.count({where});
+ const groups=await tx.operatingExpense.groupBy({by:['category'],where,_sum:{netAmount:true,nonDeductibleVat:true,paidAmount:true}});
+ return {items,count,groups:groups.map(g=>({category:g.category,expense:(g._sum.netAmount??zero).plus(g._sum.nonDeductibleVat??zero),paid:g._sum.paidAmount??zero}))};
+ },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
  async expenseTotal(token:string,from:string,to:string) {
  await this.auth(token,'read');
