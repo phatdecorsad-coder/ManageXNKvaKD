@@ -1,0 +1,53 @@
+import { PrismaClient, Prisma, Role } from '@prisma/client';
+import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { allowed } from './access';
+import { readSession } from './auth';
+
+export async function authorize(db: PrismaClient, token: string, area: 'products'|'partners', action: 'read'|'write') {
+  const id = readSession(token);
+  if (!id) throw new UnauthorizedException();
+  const user = await db.user.findUnique({where:{id},select:{id:true,role:true,active:true}});
+  if (!user?.active) throw new UnauthorizedException();
+  if (!allowed(user.role as Role,area,action)) throw new ForbiddenException();
+  return user;
+}
+function field(value: unknown, max: number, required = false): string | null {
+  if (value == null && !required) return null;
+  if (typeof value !== 'string' || value.trim().length > max || (required && !value.trim())) throw new BadRequestException('Invalid text field');
+  return value.trim() || null;
+}
+function productData(input: Record<string, unknown>) {
+  let minimumStock: Prisma.Decimal | null = null;
+  if (input.minimumStock != null && input.minimumStock !== '') {
+    try {
+      if (typeof input.minimumStock !== 'string' && typeof input.minimumStock !== 'number') throw new Error();
+      minimumStock = new Prisma.Decimal(input.minimumStock);
+      if (!minimumStock.isFinite() || minimumStock.lt(0) || minimumStock.gte('10000000000000000') || minimumStock.decimalPlaces()>4) throw new Error();
+    } catch { throw new BadRequestException('Invalid minimum stock'); }
+  }
+  return {sku:field(input.sku,100,true)!,name:field(input.name,500,true)!,category:field(input.category,150),hsCode:field(input.hsCode,20),origin:field(input.origin,100),unit:field(input.unit,50),minimumStock};
+}
+export class CatalogService {
+  constructor(private readonly db: PrismaClient) {}
+  async list(token: string, search = '', page = 1, size = 50) {
+    await authorize(this.db,token,'products','read');
+    if (!Number.isSafeInteger(page)||page<1||page>100000||!Number.isSafeInteger(size)||size<1||size>100||search.length>200) throw new BadRequestException('Invalid pagination');
+    const where: Prisma.ProductWhereInput = search ? {OR:[{sku:{contains:search,mode:'insensitive'}},{name:{contains:search,mode:'insensitive'}},{category:{contains:search,mode:'insensitive'}}]} : {};
+    const [items,total] = await this.db.$transaction([this.db.product.findMany({where,orderBy:{sku:'asc'},skip:(page-1)*size,take:size}),this.db.product.count({where})]);
+    return {items,total,page,size};
+  }
+  async save(token: string, input: Record<string,unknown>, id?: string) {
+    const user = await authorize(this.db,token,'products','write');
+    const data = productData(input);
+    return this.db.$transaction(async tx=>{
+      const product = id ? await tx.product.update({where:{id},data}) : await tx.product.create({data});
+      await tx.audit.create({data:{userId:user.id,action:id?'UPDATE':'CREATE',entity:'Product',entityId:product.id}});
+      return product;
+    });
+  }
+  async partners(token: string, kind: 'supplier'|'customer') {
+    await authorize(this.db,token,'partners','read');
+    if (kind !== 'supplier' && kind !== 'customer') throw new BadRequestException('Invalid partner type');
+    return this.db.partner.findMany({where:kind==='supplier'?{supplier:true}:{customer:true},orderBy:{code:'asc'},take:100});
+  }
+}
