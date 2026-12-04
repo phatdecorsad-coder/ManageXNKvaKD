@@ -1,11 +1,12 @@
 import 'reflect-metadata';
+import { ApiController, database } from './api';
 import { Controller, Get, Module, Injectable, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
 
 @Injectable()
 class Database extends PrismaClient implements OnModuleDestroy {
-  async onModuleDestroy() { await this.$disconnect(); }
+  async onModuleDestroy() { await this.$disconnect(); await database.$disconnect(); }
 }
 @Controller('health')
 class HealthController {
@@ -17,7 +18,7 @@ class HealthController {
     return { status: 'ok' };
   }
 }
-@Module({ controllers: [HealthController], providers: [Database] })
+@Module({ controllers: [HealthController, ApiController], providers: [Database] })
 class AppModule {}
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
