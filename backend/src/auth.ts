@@ -17,11 +17,11 @@ function secret(): string {
 function sign(body: string): string {
   return createHmac('sha256', secret()).update(body).digest('base64url');
 }
-export function issueSession(userId: string): string {
-  const body = Buffer.from(JSON.stringify({ sub: userId, exp: Math.floor(Date.now()/1000)+3600 })).toString('base64url');
+export function issueSession(userId: string, version = 0): string {
+  const body = Buffer.from(JSON.stringify({ sub: userId, ver: version, exp: Math.floor(Date.now()/1000)+3600 })).toString('base64url');
   return body + '.' + sign(body);
 }
-export function readSession(token: string): string | null {
+export function sessionClaims(token: string): {id:string;version:number}|null {
   if (token.length > 2048) return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
@@ -31,6 +31,8 @@ export function readSession(token: string): string | null {
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
   try {
     const data = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
-    return typeof data.sub === 'string' && Number.isInteger(data.exp) && data.exp > Date.now()/1000 ? data.sub : null;
+    return typeof data.sub === 'string' && Number.isSafeInteger(data.ver) && data.ver >= 0 && Number.isInteger(data.exp) && data.exp > Date.now()/1000 ? {id:data.sub,version:data.ver} : null;
   } catch { return null; }
 }
+
+export function readSession(token:string):string|null{return sessionClaims(token)?.id??null;}
