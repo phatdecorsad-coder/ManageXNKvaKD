@@ -217,3 +217,26 @@ model OpeningPayment {
  date DateTime
  amountVnd Decimal @db.Decimal(20,2)
 }
+
+model CashAccount {
+ id String @id @default(uuid())
+ code String @unique
+ name String
+ kind String
+ openedAt DateTime
+ opening Decimal @db.Decimal(20,2)
+ entries CashEntry[]
+}
+model CashEntry {
+ id String @id @default(uuid())
+ reference String @unique
+ accountId String
+ account CashAccount @relation(fields:[accountId],references:[id])
+ date DateTime
+ amount Decimal @db.Decimal(20,2)
+ description String
+ source String
+ sourceId String?
+ @@unique([source,sourceId])
+ @@index([accountId,date])
+}
