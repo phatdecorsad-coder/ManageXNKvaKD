@@ -47,6 +47,7 @@ export class ApiController {
  @Post('warehouses') async createWarehouse(@Headers('authorization') h:string,@Body() b:{code:string;name:string}){return inventory.createWarehouse(await checkedToken(h),b);}
  @Get('inventory/:warehouse/movements') async movements(@Headers('authorization') h:string,@Param('warehouse') w:string,@Query('page') p='1'){return inventory.movements(await checkedToken(h),w,Number(p));}
  @Get('inventory/:warehouse') async stock(@Headers('authorization') h:string,@Param('warehouse') w:string){return inventory.balances(await checkedToken(h),w);}
+ @Post('inventory/reconcile') async reconcile(@Headers('authorization') h:string,@Body() b:Parameters<InventoryService['reconcile']>[1]){return inventory.reconcile(await checkedToken(h),b);}
  @Post('inventory/transfer') async transfer(@Headers('authorization') h:string,@Body() b:Parameters<InventoryService['transfer']>[1]){return inventory.transfer(await checkedToken(h),b);}
  @Post('inventory') async movement(@Headers('authorization') h:string,@Body() b:Parameters<InventoryService['post']>[1]){return inventory.post(await checkedToken(h),b);}
  @Get('balances') async balances(@Headers('authorization') h:string,@Query('page') p='1',@Query('type') t='ALL'){return accounting.balances(await checkedToken(h),Number(p),t);}
