@@ -34,6 +34,8 @@ export class ApiController {
  @Get('settings/company') async company(@Headers('authorization') h:string){return system.settings(await checkedToken(h));}
  @Put('settings/company') async saveCompany(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return system.saveSettings(await checkedToken(h),b);}
  @Get('products') async products(@Headers('authorization') h:string,@Query('search') s='',@Query('page') p='1'){return catalog.list(await checkedToken(h),s,Number(p));}
+ @Get('products/:id/image') async productImage(@Headers('authorization') h:string,@Param('id') id:string){return catalog.image(await checkedToken(h),id);}
+ @Put('products/:id/image') async saveProductImage(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return catalog.saveImage(await checkedToken(h),id,b);}
  @Post('products') async createProduct(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return catalog.save(await checkedToken(h),b);}
  @Post('products/import') async importProducts(@Headers('authorization') h:string,@Body() b:unknown){return catalog.importProducts(await checkedToken(h),b);}
  @Put('products/:id') async updateProduct(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return catalog.save(await checkedToken(h),b,id);}
