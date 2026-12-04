@@ -41,6 +41,7 @@ export class ApiController {
  @Post('products/import') async importProducts(@Headers('authorization') h:string,@Body() b:unknown){return catalog.importProducts(await checkedToken(h),b);}
  @Put('products/:id') async updateProduct(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return catalog.save(await checkedToken(h),b,id);}
  @Get('partners/:kind') async partners(@Headers('authorization') h:string,@Param('kind') k:'supplier'|'customer'){return catalog.partners(await checkedToken(h),k);}
+ @Post('partners/import') async importPartners(@Headers('authorization') h:string,@Body() b:unknown){return trade.importPartners(await checkedToken(h),b);}
  @Post('partners') async createPartner(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return trade.savePartner(await checkedToken(h),b);}
  @Put('partners/:id') async updatePartner(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.savePartner(await checkedToken(h),b,id);}
  @Get('orders') async orders(@Headers('authorization') h:string,@Query('direction') d:Direction,@Query('page') p='1'){return trade.listOrders(await checkedToken(h),d,Number(p));}
