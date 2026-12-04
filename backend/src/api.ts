@@ -35,7 +35,9 @@ export class ApiController {
  @Get('inventory/:warehouse/movements') movements(@Headers('authorization') h:string,@Param('warehouse') w:string,@Query('page') p='1'){return inventory.movements(token(h),w,Number(p));}
  @Get('inventory/:warehouse') stock(@Headers('authorization') h:string,@Param('warehouse') w:string){return inventory.balances(token(h),w);}
  @Post('inventory') movement(@Headers('authorization') h:string,@Body() b:Parameters<InventoryService['post']>[1]){return inventory.post(token(h),b);}
- @Get('balances') balances(@Headers('authorization') h:string,@Query('page') p='1'){return accounting.balances(token(h),Number(p));}
+ @Get('balances') balances(@Headers('authorization') h:string,@Query('page') p='1',@Query('type') t='ALL'){return accounting.balances(token(h),Number(p),t);}
+ @Get('payments/:orderId') paymentHistory(@Headers('authorization') h:string,@Param('orderId') id:string){return accounting.paymentHistory(token(h),id);}
+ @Post('orders/:id/complete') completeOrder(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.complete(token(h),id,b);}
  @Post('payments') payment(@Headers('authorization') h:string,@Body() b:Parameters<AccountingService['payment']>[1]){return accounting.payment(token(h),b);}
  @Post('expenses') expense(@Headers('authorization') h:string,@Body() b:Parameters<AccountingService['expense']>[1]){return accounting.expense(token(h),b);}
  @Get('expenses/total') expenseTotal(@Headers('authorization') h:string,@Query('from') f:string,@Query('to') t:string){return accounting.expenseTotal(token(h),f,t);}
