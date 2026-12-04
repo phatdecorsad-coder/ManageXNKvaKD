@@ -5,7 +5,9 @@
   "scripts": {
     "build": "prisma generate && tsc",
     "start": "node dist/main.js",
-    "db:validate": "prisma validate"
+    "db:validate": "prisma validate",
+    "admin:create": "node dist/bootstrap-admin.js",
+    "db:migrate": "prisma migrate deploy"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",
