@@ -1,0 +1,2 @@
+CREATE TABLE "DocumentAttachment" ("documentId" TEXT NOT NULL, "name" TEXT NOT NULL, "mime" TEXT NOT NULL, "data" BYTEA NOT NULL, "updatedAt" TIMESTAMP(3) NOT NULL, CONSTRAINT "DocumentAttachment_pkey" PRIMARY KEY ("documentId"));
+ALTER TABLE "DocumentAttachment" ADD CONSTRAINT "DocumentAttachment_documentId_fkey" FOREIGN KEY ("documentId") REFERENCES "Document"("id") ON DELETE CASCADE ON UPDATE CASCADE;
