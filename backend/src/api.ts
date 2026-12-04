@@ -61,6 +61,8 @@ export class ApiController {
  @Get('logistics/:id') async listLogistics(@Headers('authorization') h:string,@Param('id') id:string){return logistics.list(await checkedToken(h),id);}
  @Put('import-tax/:id') async saveTax(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return logistics.saveTax(await checkedToken(h),id,b);}
  @Post('logistics') async addLogistics(@Headers('authorization') h:string,@Body() b:Parameters<LogisticsService['addExpense']>[1]){return logistics.addExpense(await checkedToken(h),b);}
+ @Get('shipping/:orderId/documents/:id/attachment') async attachment(@Headers('authorization') h:string,@Param('orderId') o:string,@Param('id') id:string){return shipping.attachment(await checkedToken(h),o,id);}
+ @Put('shipping/:orderId/documents/:id/attachment') async upload(@Headers('authorization') h:string,@Param('orderId') o:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return shipping.upload(await checkedToken(h),o,id,b);}
  @Get('shipping/:orderId') async shippingList(@Headers('authorization') h:string,@Param('orderId') o:string){return shipping.list(await checkedToken(h),o);}
  @Post('shipping/:orderId/:kind') async shippingCreate(@Headers('authorization') h:string,@Param('orderId') o:string,@Param('kind') k:string,@Body() b:Record<string,unknown>){return shipping.save(await checkedToken(h),o,k,b);}
  @Put('shipping/:orderId/:kind/:id') async shippingUpdate(@Headers('authorization') h:string,@Param('orderId') o:string,@Param('kind') k:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return shipping.save(await checkedToken(h),o,k,b,id);}
