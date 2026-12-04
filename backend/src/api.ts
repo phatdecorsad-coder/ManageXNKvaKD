@@ -61,6 +61,7 @@ export class ApiController {
  @Post('opening-debts/import') async importOpeningDebts(@Headers('authorization') h:string,@Body() b:unknown){return accounting.importOpening(await checkedToken(h),b);}
  @Get('opening-debts/:id/payments') async openingHistory(@Headers('authorization') h:string,@Param('id') id:string){return accounting.openingHistory(await checkedToken(h),id);}
  @Post('opening-payments') async openingPayment(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return accounting.openingPayment(await checkedToken(h),b);}
+ @Get('cash/summary') async cashSummary(@Headers('authorization') h:string,@Query('year') y:string){return new CashService(database).summary(await checkedToken(h),Number(y));}
  @Get('cash/accounts') async cashAccounts(@Headers('authorization') h:string){return new CashService(database).accounts(await checkedToken(h));}
  @Post('cash/accounts') async createCash(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return new CashService(database).create(await checkedToken(h),b);}
  @Post('cash/entries') async cashPost(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return new CashService(database).post(await checkedToken(h),b);}
