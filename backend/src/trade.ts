@@ -53,6 +53,19 @@ export class TradeService {
  if(!Object.values(Direction).includes(direction)) throw new BadRequestException('Invalid direction');
  if(role==='SALES'&&direction!=='DOMESTIC'||role==='TRADE'&&direction==='DOMESTIC') throw new ForbiddenException();
  }
+ async complete(token:string,id:string,input:Record<string,unknown>){
+ const u=await auth(this.db,token,'trade','write');
+ const recognizedAt=date(input.recognizedAt);
+ if(!recognizedAt||recognizedAt.getTime()>Date.now())throw new BadRequestException('Invalid recognition date');
+ return this.db.$transaction(async tx=>{
+ const order=await tx.tradeOrder.findUnique({where:{id},include:{lines:{include:{movements:true}}}});
+ if(!order||!['DRAFT','TRANSIT'].includes(order.status))throw new BadRequestException('Invalid order status');
+ this.checkDirection(u.role,order.direction);
+ for(const l of order.lines){const moved=l.movements.reduce((s,m)=>s.plus(m.quantitySigned),new Prisma.Decimal(0));if(!moved.eq(order.direction==='IMPORT'?l.quantity:l.quantity.neg())||l.movements.some(m=>m.date.getTime()>recognizedAt.getTime()+86399999))throw new BadRequestException('Stock movements incomplete or recognition date precedes stock');}
+ const result=await tx.tradeOrder.update({where:{id},data:{status:'COMPLETED',recognizedAt}});
+ await tx.audit.create({data:{userId:u.id,action:'COMPLETE_ORDER',entity:'TradeOrder',entityId:id}});return result;
+ },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
  async createDraft(token:string,input:Record<string,unknown>) {
  const u=await auth(this.db,token,'trade','write');
  const direction=input.direction as Direction;
