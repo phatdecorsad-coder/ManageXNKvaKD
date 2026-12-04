@@ -1,3 +1,4 @@
+import {periodGuard,monthOf} from './period';
 import { PrismaClient, Prisma, Direction } from '@prisma/client';
 import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { allowed, Area, Action } from './access';
@@ -57,7 +58,7 @@ export class TradeService {
  const u=await auth(this.db,token,'trade','write');
  const recognizedAt=date(input.recognizedAt);
  if(!recognizedAt||recognizedAt.getTime()>Date.now())throw new BadRequestException('Invalid recognition date');
- return this.db.$transaction(async tx=>{
+ return this.db.$transaction(async tx=>{await periodGuard(tx,monthOf(recognizedAt));
  const order=await tx.tradeOrder.findUnique({where:{id},include:{lines:{include:{movements:true}}}});
  if(!order||!['DRAFT','TRANSIT'].includes(order.status))throw new BadRequestException('Invalid order status');
  this.checkDirection(u.role,order.direction);
