@@ -23,8 +23,25 @@ export class LogisticsService {
  const shares=allocate(logistics,goods);
  return order.lines.map((l,i)=>{
  const tax=l.tax?importTax(l.tax.customsValue,l.tax.dutyRate,l.tax.otherTax,l.tax.vatRate,l.tax.nonDeductibleVat):null;
- return {lineId:l.id,productId:l.productId,quantity:l.quantity,goods:goods[i],logistics:shares[i],tax,landed:tax?landedCost(goods[i],shares[i],tax.costTax,l.quantity):null};
+ return {lineId:l.id,productId:l.productId,quantity:l.quantity,taxInput:l.tax,goods:goods[i],logistics:shares[i],tax,landed:tax?landedCost(goods[i],shares[i],tax.costTax,l.quantity):null};
  });
+ }
+ async list(token:string,orderId:string) {
+ await this.auth(token,'read');
+ return this.db.logistics.findMany({where:{orderId},orderBy:{date:'desc'}});
+ }
+ async saveTax(token:string,lineId:string,input:Record<string,unknown>) {
+ const u=await this.auth(token,'write');
+ function num(k:string,scale:number,max:string){try{const v=input[k];if(typeof v!=='string'&&typeof v!=='number')throw new Error();const n=new Prisma.Decimal(v);if(!n.isFinite()||n.lt(0)||n.decimalPlaces()>scale||n.gte(max))throw new Error();return n;}catch{throw new BadRequestException('Invalid '+k);}}
+ const data={customsValue:num('customsValue',2,'1000000000000000000'),dutyRate:num('dutyRate',6,'1000'),otherTax:num('otherTax',2,'1000000000000000000'),vatRate:num('vatRate',6,'1.000001'),nonDeductibleVat:num('nonDeductibleVat',2,'1000000000000000000')};
+ try{importTax(data.customsValue,data.dutyRate,data.otherTax,data.vatRate,data.nonDeductibleVat);}catch{throw new BadRequestException('Invalid tax amounts');}
+ return this.db.$transaction(async tx=>{
+ const line=await tx.orderLine.findUnique({where:{id:lineId},include:{order:{include:{lines:{include:{movements:true}}}}}});
+ if(!line||line.order.direction!=='IMPORT'||['COMPLETED','CANCELLED'].includes(line.order.status)||line.order.lines.some(l=>l.movements.length))throw new BadRequestException('Order cost is locked or invalid');
+ const tax=await tx.importTax.upsert({where:{lineId},create:{lineId,...data},update:data});
+ await tx.audit.create({data:{userId:u.id,action:'SAVE_TAX',entity:'ImportTax',entityId:tax.id}});
+ return tax;
+ },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
  async addExpense(token:string,input:{orderId:string;date:string;description:string;amountVnd:string}) {
  const u=await this.auth(token,'write');
