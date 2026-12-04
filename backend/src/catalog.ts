@@ -45,6 +45,27 @@ export class CatalogService {
       return product;
     });
   }
+  async importProducts(token: string, input: unknown) {
+    const user = await authorize(this.db,token,'products','write');
+    if (!Array.isArray(input) || input.length<1 || input.length>100) throw new BadRequestException('Import requires 1–100 rows');
+    const rows = input.map((row,i)=>{
+      if (!row || typeof row !== 'object' || Array.isArray(row)) throw new BadRequestException('Invalid row '+(i+1));
+      try { return productData(row); } catch { throw new BadRequestException('Invalid product at row '+(i+1)); }
+    });
+    return this.db.$transaction(async tx=>{
+      const seen=new Set<string>(); const skipped:string[]=[]; let created=0;
+      for(const data of rows){
+        if(seen.has(data.sku)){skipped.push(data.sku);continue;}
+        seen.add(data.sku);
+        const result=await tx.product.createMany({data:[data],skipDuplicates:true});
+        if(!result.count){skipped.push(data.sku);continue;}
+        const product=await tx.product.findUniqueOrThrow({where:{sku:data.sku}});
+        await tx.audit.create({data:{userId:user.id,action:'IMPORT',entity:'Product',entityId:product.id}});
+        created++;
+      }
+      return {created,skipped};
+    },{timeout:30000});
+  }
   async partners(token: string, kind: 'supplier'|'customer') {
     await authorize(this.db,token,'partners','read');
     if (kind !== 'supplier' && kind !== 'customer') throw new BadRequestException('Invalid partner type');
