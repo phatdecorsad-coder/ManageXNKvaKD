@@ -5,12 +5,13 @@ import { allowed } from './access';
 const zero = new Prisma.Decimal(0);
 export class ReportsService {
  constructor(private db: PrismaClient) {}
- private async auth(token:string) {
+ private async auth(token:string,action:'read'|'write'='read') {
  const id=readSession(token);
  if(!id) throw new UnauthorizedException();
  const u=await this.db.user.findUnique({where:{id}});
  if(!u?.active) throw new UnauthorizedException();
- if(!allowed(u.role,'finance','read')) throw new ForbiddenException();
+ if(!allowed(u.role,'finance',action)) throw new ForbiddenException();
+ return u;
  }
  async monthly(token:string,month:string) {
  await this.auth(token);
@@ -37,9 +38,17 @@ export class ReportsService {
  }
  const revenue=domestic.plus(exports), operating=(expenses._sum.netAmount??zero).plus(expenses._sum.nonDeductibleVat??zero);
  const beforeTax=incomplete.length?null:revenue.minus(cost).minus(logistics).minus(operating);
- return {month,domestic,exports,revenue,cost,logistics,operating,beforeTax,afterTax:beforeTax!==null&&tax?beforeTax.minus(tax.amount):null,margin:beforeTax!==null&&revenue.gt(0)?beforeTax.div(revenue):null,incomplete};
+ return {month,domestic,exports,revenue,cost,gross:incomplete.length?null:revenue.minus(cost),logistics,operating,incomeTax:tax?.amount??null,beforeTax,afterTax:beforeTax!==null&&tax?beforeTax.minus(tax.amount):null,margin:beforeTax!==null&&revenue.gt(0)?beforeTax.div(revenue):null,incomplete};
  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
+ async saveTax(token:string,month:string,input:Record<string,unknown>){
+ const u=await this.auth(token,'write');
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||Number(month.slice(0,4))<2000||Number(month.slice(0,4))>2100)throw new BadRequestException('Invalid month');
+ let amount:Prisma.Decimal;
+ try{if(typeof input.amount!=='string'&&typeof input.amount!=='number')throw new Error();amount=new Prisma.Decimal(input.amount);if(!amount.isFinite()||amount.lt(0)||amount.decimalPlaces()>2||amount.gte('1000000000000000000'))throw new Error();}catch{throw new BadRequestException('Invalid tax amount');}
+ return this.db.$transaction(async tx=>{const result=await tx.incomeTax.upsert({where:{month},create:{month,amount},update:{amount}});await tx.audit.create({data:{userId:u.id,action:'SAVE_INCOME_TAX',entity:'IncomeTax',entityId:month}});return result;});
+ }
+ async annual(token:string,year:string){await this.auth(token);if(!/^\d{4}$/.test(year)||Number(year)<2000||Number(year)>2100)throw new BadRequestException('Invalid year');const rows=[];for(let m=1;m<=12;m++)rows.push(await this.monthly(token,year+'-'+String(m).padStart(2,'0')));return rows;}
  async lowStock(token:string) {
  await this.auth(token);
  const [products,balances]=await this.db.$transaction(async tx=>{
