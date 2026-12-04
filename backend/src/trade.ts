@@ -1,0 +1,82 @@
+import { PrismaClient, Prisma, Direction } from '@prisma/client';
+import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { allowed, Area, Action } from './access';
+import { readSession } from './auth';
+
+async function auth(db: PrismaClient, token: string, area: Area, action: Action) {
+ const id = readSession(token);
+ if (!id) throw new UnauthorizedException();
+ const user = await db.user.findUnique({where:{id}});
+ if (!user?.active) throw new UnauthorizedException();
+ if (!allowed(user.role,area,action)) throw new ForbiddenException();
+ return user;
+}
+function str(v: unknown, max=200): string {
+ if(typeof v!=='string'||!v.trim()||v.trim().length>max) throw new BadRequestException('Invalid text');
+ return v.trim();
+}
+function opt(v: unknown,max=200) { return v==null||v===''?null:str(v,max); }
+function decimal(v: unknown, scale: number, positive=false) {
+ try {
+ if(typeof v!=='string'&&typeof v!=='number') throw new Error();
+ const n=new Prisma.Decimal(v);
+ if(!n.isFinite()||n.lt(0)||(positive&&n.isZero())||n.decimalPlaces()>scale||n.gte(new Prisma.Decimal(10).pow(20-scale))) throw new Error();
+ return n;
+ } catch { throw new BadRequestException('Invalid numeric value'); }
+}
+function date(v: unknown) {
+ if(v==null||v==='') return null;
+ const s=str(v,40), d=new Date(s);
+ if(!Number.isFinite(d.getTime())) throw new BadRequestException('Invalid date');
+ return d;
+}
+export class TradeService {
+ constructor(private db: PrismaClient) {}
+ async savePartner(token:string,input:Record<string,unknown>,id?:string) {
+ const u=await auth(this.db,token,'partners','write');
+ const supplier=input.supplier===true, customer=input.customer===true;
+ if(!supplier&&!customer) throw new BadRequestException('Select partner type');
+ const data={code:str(input.code,100),name:str(input.name,500),supplier,customer,country:opt(input.country),email:opt(input.email),phone:opt(input.phone,50),address:opt(input.address,500)};
+ return this.db.$transaction(async tx=>{
+ const p=id?await tx.partner.update({where:{id},data}):await tx.partner.create({data});
+ await tx.audit.create({data:{userId:u.id,action:id?'UPDATE':'CREATE',entity:'Partner',entityId:p.id}});
+ return p;
+ });
+ }
+ async listOrders(token:string,direction:Direction,page=1) {
+ const u=await auth(this.db,token,'trade','read');
+ this.checkDirection(u.role,direction);
+ if(!Number.isSafeInteger(page)||page<1||page>100000) throw new BadRequestException('Invalid page');
+ return this.db.tradeOrder.findMany({where:{direction},orderBy:{createdAt:'desc'},skip:(page-1)*50,take:50,include:{partner:true,lines:{include:{product:true}}}});
+ }
+ private checkDirection(role:string,direction:Direction) {
+ if(!Object.values(Direction).includes(direction)) throw new BadRequestException('Invalid direction');
+ if(role==='SALES'&&direction!=='DOMESTIC'||role==='TRADE'&&direction==='DOMESTIC') throw new ForbiddenException();
+ }
+ async createDraft(token:string,input:Record<string,unknown>) {
+ const u=await auth(this.db,token,'trade','write');
+ const direction=input.direction as Direction;
+ this.checkDirection(u.role,direction);
+ const currency=str(input.currency,3).toUpperCase();
+ if(!/^[A-Z]{3}$/.test(currency)) throw new BadRequestException('Invalid currency');
+ const exchangeRate=decimal(input.exchangeRate,6,true);
+ if(currency==='VND'&&!exchangeRate.eq(1)||direction==='DOMESTIC'&&currency!=='VND') throw new BadRequestException('Invalid currency/rate');
+ if(!Array.isArray(input.lines)||input.lines.length<1||input.lines.length>500) throw new BadRequestException('Invalid order lines');
+ const lines=input.lines.map((l:Record<string,unknown>)=>{
+ if(!l||typeof l!=='object') throw new BadRequestException('Invalid line');
+ const quantity=decimal(l.quantity,4,true),unitPrice=decimal(l.unitPrice,4),discountVnd=decimal(l.discountVnd??0,2);
+ if(discountVnd.gt(quantity.mul(unitPrice).mul(exchangeRate))) throw new BadRequestException('Discount exceeds merchandise');
+ return {productId:str(l.productId),quantity,unitPrice,discountVnd};
+ });
+ const incoterm=opt(input.incoterm,3);
+ if(incoterm&&!['EXW','FCA','CPT','CIP','DAP','DPU','DDP','FAS','FOB','CFR','CIF'].includes(incoterm)) throw new BadRequestException('Invalid Incoterm');
+ const partnerId=str(input.partnerId);
+ return this.db.$transaction(async tx=>{
+ const partner=await tx.partner.findUnique({where:{id:partnerId}});
+ if(!partner||(direction==='IMPORT'?!partner.supplier:!partner.customer)) throw new BadRequestException('Invalid partner');
+ const order=await tx.tradeOrder.create({data:{code:str(input.code,100),direction,partnerId,currency,exchangeRate,incoterm,dueAt:date(input.dueAt),lines:{create:lines}},include:{lines:true}});
+ await tx.audit.create({data:{userId:u.id,action:'CREATE_DRAFT',entity:'TradeOrder',entityId:order.id}});
+ return order;
+ });
+ }
+}
