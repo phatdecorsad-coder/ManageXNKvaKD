@@ -99,3 +99,23 @@ jobs:
           npx playwright test e2e/smoke.spec.cjs --workers=1
       - if: failure()
         run: cat /tmp/erp-api.log /tmp/erp-web.log || true
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        directory: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - working-directory: ${{ matrix.directory }}
+        run: npm install
+      - working-directory: ${{ matrix.directory }}
+        run: npm audit --omit=dev --audit-level=high --json > audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: npm-audit-${{ matrix.directory }}
+          path: ${{ matrix.directory }}/audit.json
