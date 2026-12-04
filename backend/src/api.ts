@@ -8,9 +8,11 @@ import { AccountingService } from './accounting';
 import { LogisticsService } from './logistics';
 import { ReportsService } from './reports';
 import { ShippingService } from './shipping';
+import {SystemService} from './system';
 export const database = new PrismaClient();
 const catalog=new CatalogService(database), trade=new TradeService(database), inventory=new InventoryService(database), accounting=new AccountingService(database), logistics=new LogisticsService(database), reports=new ReportsService(database);
 const shipping=new ShippingService(database);
+const system=new SystemService(database);
 function token(h:string|undefined){if(!h?.startsWith('Bearer '))throw new UnauthorizedException();return h.slice(7);}
 @Controller()
 export class ApiController {
@@ -20,6 +22,13 @@ export class ApiController {
  if(!u?.active||!verifyPassword(b.password,u.passwordHash))throw new UnauthorizedException('Invalid credentials');
  return {token:issueSession(u.id),role:u.role};
  }
+ @Get('users') users(@Headers('authorization') h:string){return system.users(token(h));}
+ @Post('users') createUser(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return system.create(token(h),b);}
+ @Put('users/:id') updateUser(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return system.update(token(h),id,b);}
+ @Post('auth/password') changePassword(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return system.changePassword(token(h),b);}
+ @Get('audit') audit(@Headers('authorization') h:string,@Query('page') p='1'){return system.audit(token(h),Number(p));}
+ @Get('settings/company') company(@Headers('authorization') h:string){return system.settings(token(h));}
+ @Put('settings/company') saveCompany(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return system.saveSettings(token(h),b);}
  @Get('products') products(@Headers('authorization') h:string,@Query('search') s='',@Query('page') p='1'){return catalog.list(token(h),s,Number(p));}
  @Post('products') createProduct(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return catalog.save(token(h),b);}
  @Post('products/import') importProducts(@Headers('authorization') h:string,@Body() b:unknown){return catalog.importProducts(token(h),b);}
