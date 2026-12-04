@@ -1,3 +1,4 @@
+import {periodGuard,monthOf} from './period';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { readSession } from './auth';
@@ -46,7 +47,7 @@ export class ReportsService {
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||Number(month.slice(0,4))<2000||Number(month.slice(0,4))>2100)throw new BadRequestException('Invalid month');
  let amount:Prisma.Decimal;
  try{if(typeof input.amount!=='string'&&typeof input.amount!=='number')throw new Error();amount=new Prisma.Decimal(input.amount);if(!amount.isFinite()||amount.lt(0)||amount.decimalPlaces()>2||amount.gte('1000000000000000000'))throw new Error();}catch{throw new BadRequestException('Invalid tax amount');}
- return this.db.$transaction(async tx=>{const result=await tx.incomeTax.upsert({where:{month},create:{month,amount},update:{amount}});await tx.audit.create({data:{userId:u.id,action:'SAVE_INCOME_TAX',entity:'IncomeTax',entityId:month}});return result;});
+ return this.db.$transaction(async tx=>{await periodGuard(tx,month);const result=await tx.incomeTax.upsert({where:{month},create:{month,amount},update:{amount}});await tx.audit.create({data:{userId:u.id,action:'SAVE_INCOME_TAX',entity:'IncomeTax',entityId:month}});return result;});
  }
  async annual(token:string,year:string){await this.auth(token);if(!/^\d{4}$/.test(year)||Number(year)<2000||Number(year)>2100)throw new BadRequestException('Invalid year');const rows=[];for(let m=1;m<=12;m++)rows.push(await this.monthly(token,year+'-'+String(m).padStart(2,'0')));return rows;}
  async dashboard(token:string,month:string){
