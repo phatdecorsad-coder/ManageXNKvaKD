@@ -42,6 +42,7 @@ model Audit {
   entity String
   entityId String
   createdAt DateTime @default(now())
+  @@index([createdAt])
 }
 model Product {
   id String @id @default(uuid())
@@ -87,6 +88,8 @@ model TradeOrder {
   payments Payment[]
   shipments Shipment[]
   documents Document[]
+  @@index([status,direction,recognizedAt])
+  @@index([partnerId])
 }
 model OrderLine {
   id String @id @default(uuid())
@@ -100,6 +103,8 @@ model OrderLine {
   lockedUnitCost Decimal? @db.Decimal(20,4)
   tax ImportTax?
   movements StockMovement[]
+  @@index([orderId])
+  @@index([productId])
 }
 model ImportTax {
   id String @id @default(uuid())
@@ -118,6 +123,7 @@ model Logistics {
   date DateTime
   description String
   amountVnd Decimal @db.Decimal(20,2)
+  @@index([orderId])
 }
 model Shipment {
   id String @id @default(uuid())
@@ -129,6 +135,8 @@ model Shipment {
   departure DateTime?
   eta DateTime?
   arrivedAt DateTime?
+  @@index([orderId])
+  @@index([eta])
 }
 model Document {
   id String @id @default(uuid())
@@ -138,6 +146,7 @@ model Document {
   storageKey String
   dueAt DateTime?
   attachment DocumentAttachment?
+  @@index([orderId])
 }
 model DocumentAttachment {
   documentId String @id
@@ -166,6 +175,7 @@ model StockMovement {
   quantitySigned Decimal @db.Decimal(20,4)
   unitCost Decimal @db.Decimal(20,4)
   @@index([productId,warehouseId,date])
+  @@index([lineId])
 }
 model Payment {
   id String @id @default(uuid())
@@ -174,6 +184,7 @@ model Payment {
   order TradeOrder @relation(fields:[orderId],references:[id])
   date DateTime
   amountVnd Decimal @db.Decimal(20,2)
+  @@index([orderId,date])
 }
 model OperatingExpense {
   id String @id @default(uuid())
@@ -184,6 +195,7 @@ model OperatingExpense {
   netAmount Decimal @db.Decimal(20,2)
   nonDeductibleVat Decimal @default(0) @db.Decimal(20,2)
   paidAmount Decimal @default(0) @db.Decimal(20,2)
+  @@index([date])
 }
 model IncomeTax {
   month String @id
@@ -208,6 +220,7 @@ model OpeningDebt {
  dueAt DateTime?
  amount Decimal @db.Decimal(20,2)
  payments OpeningPayment[]
+  @@index([type,partnerId])
 }
 model OpeningPayment {
  id String @id @default(uuid())
@@ -216,6 +229,7 @@ model OpeningPayment {
  debt OpeningDebt @relation(fields:[debtId],references:[id])
  date DateTime
  amountVnd Decimal @db.Decimal(20,2)
+  @@index([debtId,date])
 }
 
 model CashAccount {
@@ -239,4 +253,5 @@ model CashEntry {
  sourceId String?
  @@unique([source,sourceId])
  @@index([accountId,date])
+  @@index([date])
 }
