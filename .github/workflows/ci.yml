@@ -34,7 +34,7 @@ jobs:
       - run: npm run db:migrate
       - run: npx prisma migrate status
       - run: node --test test/*.test.cjs
-      - run: node --test integration/*.test.cjs
+      - run: node --test --test-concurrency=1 integration/*.test.cjs
         env:
           ERP_TEST_DB: '1'
           JWT_SECRET: ci-only-test-secret-not-for-production-123
