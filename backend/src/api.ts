@@ -56,6 +56,10 @@ export class ApiController {
  @Post('inventory/reconcile') async reconcile(@Headers('authorization') h:string,@Body() b:Parameters<InventoryService['reconcile']>[1]){return inventory.reconcile(await checkedToken(h),b);}
  @Post('inventory/transfer') async transfer(@Headers('authorization') h:string,@Body() b:Parameters<InventoryService['transfer']>[1]){return inventory.transfer(await checkedToken(h),b);}
  @Post('inventory') async movement(@Headers('authorization') h:string,@Body() b:Parameters<InventoryService['post']>[1]){return inventory.post(await checkedToken(h),b);}
+ @Get('opening-debts') async openingDebts(@Headers('authorization') h:string,@Query('type') t:string,@Query('page') p='1'){return accounting.openingList(await checkedToken(h),t,Number(p));}
+ @Post('opening-debts/import') async importOpeningDebts(@Headers('authorization') h:string,@Body() b:unknown){return accounting.importOpening(await checkedToken(h),b);}
+ @Get('opening-debts/:id/payments') async openingHistory(@Headers('authorization') h:string,@Param('id') id:string){return accounting.openingHistory(await checkedToken(h),id);}
+ @Post('opening-payments') async openingPayment(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return accounting.openingPayment(await checkedToken(h),b);}
  @Get('balances') async balances(@Headers('authorization') h:string,@Query('page') p='1',@Query('type') t='ALL'){return accounting.balances(await checkedToken(h),Number(p),t);}
  @Get('payments/:orderId') async paymentHistory(@Headers('authorization') h:string,@Param('orderId') id:string){return accounting.paymentHistory(await checkedToken(h),id);}
  @Post('orders/:id/complete') async completeOrder(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.complete(await checkedToken(h),id,b);}
