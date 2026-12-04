@@ -49,6 +49,8 @@ export class ApiController {
  @Get('shipping/:orderId') shippingList(@Headers('authorization') h:string,@Param('orderId') o:string){return shipping.list(token(h),o);}
  @Post('shipping/:orderId/:kind') shippingCreate(@Headers('authorization') h:string,@Param('orderId') o:string,@Param('kind') k:string,@Body() b:Record<string,unknown>){return shipping.save(token(h),o,k,b);}
  @Put('shipping/:orderId/:kind/:id') shippingUpdate(@Headers('authorization') h:string,@Param('orderId') o:string,@Param('kind') k:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return shipping.save(token(h),o,k,b,id);}
+ @Get('reports/annual') annual(@Headers('authorization') h:string,@Query('year') y:string){return reports.annual(token(h),y);}
+ @Put('reports/income-tax/:month') incomeTax(@Headers('authorization') h:string,@Param('month') m:string,@Body() b:Record<string,unknown>){return reports.saveTax(token(h),m,b);}
  @Get('reports/monthly') monthly(@Headers('authorization') h:string,@Query('month') m:string){return reports.monthly(token(h),m);}
  @Get('reports/low-stock') lowStock(@Headers('authorization') h:string){return reports.lowStock(token(h));}
 }
