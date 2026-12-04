@@ -29,11 +29,11 @@ function productData(input: Record<string, unknown>) {
 }
 export class CatalogService {
   constructor(private readonly db: PrismaClient) {}
-  async list(token: string, search = '', page = 1, size = 50) {
+  async list(token: string, search = '', page = 1, size = 50, includeImages = true) {
     await authorize(this.db,token,'products','read');
     if (!Number.isSafeInteger(page)||page<1||page>100000||!Number.isSafeInteger(size)||size<1||size>100||search.length>200) throw new BadRequestException('Invalid pagination');
     const where: Prisma.ProductWhereInput = search ? {OR:[{sku:{contains:search,mode:'insensitive'}},{name:{contains:search,mode:'insensitive'}},{category:{contains:search,mode:'insensitive'}}]} : {};
-    const [items,total] = await this.db.$transaction([this.db.product.findMany({where,orderBy:{sku:'asc'},skip:(page-1)*size,take:size}),this.db.product.count({where})]);
+    const [items,total] = await this.db.$transaction([this.db.product.findMany({where,orderBy:{sku:'asc'},skip:(page-1)*size,take:size,...(includeImages?{}:{omit:{imageUrl:true}})}),this.db.product.count({where})]);
     return {items,total,page,size};
   }
   async image(token:string,id:string){await authorize(this.db,token,'products','read');const p=await this.db.product.findUnique({where:{id},select:{imageUrl:true}});if(!p)throw new BadRequestException('Unknown product');return {image:p.imageUrl?.startsWith('data:image/')?p.imageUrl:null};}
