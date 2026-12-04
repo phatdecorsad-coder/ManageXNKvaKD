@@ -7,7 +7,8 @@ const zero=new Prisma.Decimal(0);
 function str(v:unknown,max=200){if(typeof v!=='string'||!v.trim()||v.trim().length>max)throw new BadRequestException('Invalid text');return v.trim();}
 function money(v:unknown){try{if(typeof v!=='string'||!/^\d{1,18}(\.\d{1,2})?$/.test(v))throw Error();return new Prisma.Decimal(v)}catch{throw new BadRequestException('Invalid amount')}}
 export async function cashPost(tx:Prisma.TransactionClient,b:{accountId:string;reference:string;date:Date;amount:Prisma.Decimal;description:string;source:string;sourceId?:string}){
- const a=await tx.cashAccount.findUnique({where:{id:b.accountId}});if(!a||b.date<a.openedAt||b.date>new Date()||b.amount.isZero())throw new BadRequestException('Invalid cash account/date/amount');
+ const now=new Date();const vnDay=(d:Date)=>Math.floor((d.getTime()+25200000)/86400000);if(vnDay(b.date)===vnDay(now)&&(b.date.getTime()+25200000)%86400000===0)b={...b,date:now};
+ const a=await tx.cashAccount.findUnique({where:{id:b.accountId}});if(!a||!Number.isFinite(b.date.getTime())||b.date<a.openedAt||b.date>now||b.amount.isZero())throw new BadRequestException('Invalid cash account/date/amount');
  const entries=await tx.cashEntry.findMany({where:{accountId:a.id},orderBy:[{date:'asc'},{id:'asc'}],select:{date:true,amount:true}});let balance=a.opening;const daily=new Map<number,Prisma.Decimal>();for(const e of [...entries,{date:b.date,amount:b.amount}])daily.set(e.date.getTime(),(daily.get(e.date.getTime())??zero).plus(e.amount));for(const [,amount] of [...daily].sort((x,y)=>x[0]-y[0])){balance=balance.plus(amount);if(balance.lt(0))throw new BadRequestException('Insufficient cash balance');}
  return tx.cashEntry.create({data:b});
 }
