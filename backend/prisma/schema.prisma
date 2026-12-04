@@ -67,6 +67,7 @@ model Partner {
   phone String?
   address String?
   orders TradeOrder[]
+  openingDebts OpeningDebt[]
 }
 model TradeOrder {
   id String @id @default(uuid())
@@ -191,4 +192,28 @@ model IncomeTax {
 model Setting {
   key String @id
   value Json
+}
+
+enum DebtType {
+ PAYABLE
+ RECEIVABLE
+}
+model OpeningDebt {
+ id String @id @default(uuid())
+ code String @unique
+ partnerId String
+ partner Partner @relation(fields:[partnerId],references:[id])
+ type DebtType
+ date DateTime
+ dueAt DateTime?
+ amount Decimal @db.Decimal(20,2)
+ payments OpeningPayment[]
+}
+model OpeningPayment {
+ id String @id @default(uuid())
+ reference String @unique
+ debtId String
+ debt OpeningDebt @relation(fields:[debtId],references:[id])
+ date DateTime
+ amountVnd Decimal @db.Decimal(20,2)
 }
