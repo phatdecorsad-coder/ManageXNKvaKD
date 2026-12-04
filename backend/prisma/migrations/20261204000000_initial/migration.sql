@@ -71,7 +71,7 @@ CREATE TABLE "OrderLine" (
   "productId" TEXT NOT NULL,
   "quantity" DECIMAL(20,4) NOT NULL,
   "unitPrice" DECIMAL(20,4) NOT NULL,
-  "discountVnd" DECIMAL(20,2) NOT NULL DEFAULT 0) @db.Decimal(20,2,
+  "discountVnd" DECIMAL(20,2) NOT NULL DEFAULT 0,
   "lockedUnitCost" DECIMAL(20,4),
   CONSTRAINT "OrderLine_pkey" PRIMARY KEY ("id")
 );
@@ -81,9 +81,9 @@ CREATE TABLE "ImportTax" (
   "lineId" TEXT NOT NULL,
   "customsValue" DECIMAL(20,2) NOT NULL,
   "dutyRate" DECIMAL(9,6) NOT NULL,
-  "otherTax" DECIMAL(20,2) NOT NULL DEFAULT 0) @db.Decimal(20,2,
+  "otherTax" DECIMAL(20,2) NOT NULL DEFAULT 0,
   "vatRate" DECIMAL(9,6) NOT NULL,
-  "nonDeductibleVat" DECIMAL(20,2) NOT NULL DEFAULT 0) @db.Decimal(20,2,
+  "nonDeductibleVat" DECIMAL(20,2) NOT NULL DEFAULT 0,
   CONSTRAINT "ImportTax_pkey" PRIMARY KEY ("id")
 );
 
@@ -152,8 +152,8 @@ CREATE TABLE "OperatingExpense" (
   "category" TEXT NOT NULL,
   "description" TEXT NOT NULL,
   "netAmount" DECIMAL(20,2) NOT NULL,
-  "nonDeductibleVat" DECIMAL(20,2) NOT NULL DEFAULT 0) @db.Decimal(20,2,
-  "paidAmount" DECIMAL(20,2) NOT NULL DEFAULT 0) @db.Decimal(20,2,
+  "nonDeductibleVat" DECIMAL(20,2) NOT NULL DEFAULT 0,
+  "paidAmount" DECIMAL(20,2) NOT NULL DEFAULT 0,
   CONSTRAINT "OperatingExpense_pkey" PRIMARY KEY ("id")
 );
 
