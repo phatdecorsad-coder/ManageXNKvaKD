@@ -7,8 +7,10 @@ import { InventoryService } from './inventory';
 import { AccountingService } from './accounting';
 import { LogisticsService } from './logistics';
 import { ReportsService } from './reports';
+import { ShippingService } from './shipping';
 export const database = new PrismaClient();
 const catalog=new CatalogService(database), trade=new TradeService(database), inventory=new InventoryService(database), accounting=new AccountingService(database), logistics=new LogisticsService(database), reports=new ReportsService(database);
+const shipping=new ShippingService(database);
 function token(h:string|undefined){if(!h?.startsWith('Bearer '))throw new UnauthorizedException();return h.slice(7);}
 @Controller()
 export class ApiController {
@@ -37,6 +39,9 @@ export class ApiController {
  @Get('logistics/:id') listLogistics(@Headers('authorization') h:string,@Param('id') id:string){return logistics.list(token(h),id);}
  @Put('import-tax/:id') saveTax(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return logistics.saveTax(token(h),id,b);}
  @Post('logistics') addLogistics(@Headers('authorization') h:string,@Body() b:Parameters<LogisticsService['addExpense']>[1]){return logistics.addExpense(token(h),b);}
+ @Get('shipping/:orderId') shippingList(@Headers('authorization') h:string,@Param('orderId') o:string){return shipping.list(token(h),o);}
+ @Post('shipping/:orderId/:kind') shippingCreate(@Headers('authorization') h:string,@Param('orderId') o:string,@Param('kind') k:string,@Body() b:Record<string,unknown>){return shipping.save(token(h),o,k,b);}
+ @Put('shipping/:orderId/:kind/:id') shippingUpdate(@Headers('authorization') h:string,@Param('orderId') o:string,@Param('kind') k:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return shipping.save(token(h),o,k,b,id);}
  @Get('reports/monthly') monthly(@Headers('authorization') h:string,@Query('month') m:string){return reports.monthly(token(h),m);}
  @Get('reports/low-stock') lowStock(@Headers('authorization') h:string){return reports.lowStock(token(h));}
 }
