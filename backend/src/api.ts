@@ -29,6 +29,9 @@ export class ApiController {
  @Put('partners/:id') updatePartner(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.savePartner(token(h),b,id);}
  @Get('orders') orders(@Headers('authorization') h:string,@Query('direction') d:Direction,@Query('page') p='1'){return trade.listOrders(token(h),d,Number(p));}
  @Post('orders') createOrder(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return trade.createDraft(token(h),b);}
+ @Get('warehouses') warehouses(@Headers('authorization') h:string){return inventory.warehouses(token(h));}
+ @Post('warehouses') createWarehouse(@Headers('authorization') h:string,@Body() b:{code:string;name:string}){return inventory.createWarehouse(token(h),b);}
+ @Get('inventory/:warehouse/movements') movements(@Headers('authorization') h:string,@Param('warehouse') w:string,@Query('page') p='1'){return inventory.movements(token(h),w,Number(p));}
  @Get('inventory/:warehouse') stock(@Headers('authorization') h:string,@Param('warehouse') w:string){return inventory.balances(token(h),w);}
  @Post('inventory') movement(@Headers('authorization') h:string,@Body() b:Parameters<InventoryService['post']>[1]){return inventory.post(token(h),b);}
  @Get('balances') balances(@Headers('authorization') h:string,@Query('page') p='1'){return accounting.balances(token(h),Number(p));}
