@@ -136,6 +136,15 @@ model Document {
   type String
   storageKey String
   dueAt DateTime?
+  attachment DocumentAttachment?
+}
+model DocumentAttachment {
+  documentId String @id
+  document Document @relation(fields:[documentId],references:[id],onDelete:Cascade)
+  name String
+  mime String
+  data Bytes
+  updatedAt DateTime @updatedAt
 }
 model Warehouse {
   id String @id @default(uuid())
