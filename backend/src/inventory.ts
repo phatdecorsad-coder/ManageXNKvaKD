@@ -1,3 +1,4 @@
+import {periodGuard,monthOf} from './period';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { readSession } from './auth';
@@ -36,7 +37,7 @@ export class InventoryService {
  if(typeof input?.reference!=='string'||!input.reference.trim()||input.reference.trim().length>100||typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>500)throw new BadRequestException('Invalid reconciliation reference or reason');
  const parse=(v:string)=>{if(typeof v!=='string')throw new BadRequestException('Invalid count');return /^0(?:\.0{1,4})?$/.test(v)?zero:positive(v,4);};
  const expected=parse(input.expected),actual=parse(input.actual);
- return this.db.$transaction(async tx=>{
+ return this.db.$transaction(async tx=>{await periodGuard(tx,monthOf(new Date()));
  if(!await tx.product.findUnique({where:{id:input.productId}})||!await tx.warehouse.findUnique({where:{id:input.warehouseId}}))throw new BadRequestException('Unknown product or warehouse');
  const rows=await tx.stockMovement.findMany({where:{productId:input.productId,warehouseId:input.warehouseId},select:{quantitySigned:true,unitCost:true}});
  const balance=rows.reduce((s,m)=>s.plus(m.quantitySigned),zero),value=rows.reduce((s,m)=>s.plus(m.quantitySigned.mul(m.unitCost)),zero);
@@ -54,7 +55,7 @@ export class InventoryService {
  const user=await this.authorize(token,'write');
  if(typeof input?.reference!=='string'||!input.reference.trim()||input.reference.trim().length>90||typeof input.productId!=='string'||typeof input.fromWarehouseId!=='string'||typeof input.toWarehouseId!=='string'||input.fromWarehouseId===input.toWarehouseId)throw new BadRequestException('Invalid transfer');
  const quantity=positive(input.quantity,4),reference=input.reference.trim();
- return this.db.$transaction(async tx=>{
+ return this.db.$transaction(async tx=>{await periodGuard(tx,monthOf(new Date()));
  const warehouses=await tx.warehouse.count({where:{id:{in:[input.fromWarehouseId,input.toWarehouseId]}}});
  if(warehouses!==2||!await tx.product.findUnique({where:{id:input.productId}}))throw new BadRequestException('Unknown warehouse or product');
  const rows=await tx.stockMovement.findMany({where:{productId:input.productId,warehouseId:input.fromWarehouseId},select:{quantitySigned:true,unitCost:true}});
@@ -74,7 +75,7 @@ export class InventoryService {
  const user=await this.authorize(token,'write');
  if(!input.reference?.trim()||input.reference.length>100||!['IN','OUT'].includes(input.direction)) throw new BadRequestException('Invalid movement');
  const quantity=positive(input.quantity,4);
- return this.db.$transaction(async tx=>{
+ return this.db.$transaction(async tx=>{await periodGuard(tx,monthOf(new Date()));
  const product=await tx.product.findUnique({where:{id:input.productId}});
  if(!product) throw new BadRequestException('Unknown product');
  const warehouse=await tx.warehouse.findUnique({where:{id:input.warehouseId}});
