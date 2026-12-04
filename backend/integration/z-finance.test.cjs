@@ -16,12 +16,15 @@ test('financial postings remain atomic and do not duplicate profit',async()=>{
  const partner=await db.partner.create({data:{code:'CI-FIN-P',name:'Test partner',supplier:true,customer:true}});
  const product=await db.product.create({data:{sku:'CI-FIN-SKU',name:'Test product'}});
  const a=await cash.create(token,{code:'CI-FIN-BANK',name:'Test bank',kind:'BANK',opening:'1000'});
- const date=new Date().toISOString(),month=monthOf(new Date(date));
+ const date=new Date(Math.floor((Date.now()+25200000)/86400000)*86400000-25200000).toISOString(),month=monthOf(new Date(date));
  const make=(code,direction,price)=>db.tradeOrder.create({data:{code,direction,partnerId:partner.id,currency:'VND',exchangeRate:1,status:'DRAFT',lines:{create:{productId:product.id,quantity:1,unitPrice:price}}}});
  const sale=await make('CI-FIN-SALE','DOMESTIC',500),purchase=await make('CI-FIN-BUY','IMPORT',2000);
  const before=await reports.monthly(token,month);
  const pay=(reference,orderId,amountVnd)=>acc.payment(token,{reference,orderId,amountVnd,date,accountId:a.id});
  await pay('CI-FIN-R1',sale.id,'200');
+ const entry=await db.cashEntry.findUniqueOrThrow({where:{reference:'PAY:CI-FIN-R1'}});
+ assert.ok(entry.date>=a.openedAt);
+ assert.equal(monthOf(entry.date),month);
  await assert.rejects(pay('CI-FIN-R1',sale.id,'100'));
  await assert.rejects(pay('CI-FIN-OVER',sale.id,'301'));
  await assert.rejects(pay('CI-FIN-NOFUNDS',purchase.id,'1300'),/Insufficient cash/);
