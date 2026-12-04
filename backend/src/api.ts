@@ -20,6 +20,7 @@ export class ApiController {
  }
  @Get('products') products(@Headers('authorization') h:string,@Query('search') s='',@Query('page') p='1'){return catalog.list(token(h),s,Number(p));}
  @Post('products') createProduct(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return catalog.save(token(h),b);}
+ @Post('products/import') importProducts(@Headers('authorization') h:string,@Body() b:unknown){return catalog.importProducts(token(h),b);}
  @Put('products/:id') updateProduct(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return catalog.save(token(h),b,id);}
  @Get('partners/:kind') partners(@Headers('authorization') h:string,@Param('kind') k:'supplier'|'customer'){return catalog.partners(token(h),k);}
  @Post('partners') createPartner(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return trade.savePartner(token(h),b);}
