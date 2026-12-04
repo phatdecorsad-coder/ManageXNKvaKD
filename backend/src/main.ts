@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { ApiController, database } from './api';
 import { Controller, Get, Module, Injectable, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { NestFactory } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
 
@@ -21,7 +22,8 @@ class HealthController {
 @Module({ controllers: [HealthController, ApiController], providers: [Database] })
 class AppModule {}
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.useBodyParser('json',{limit:'3mb'});
   app.enableShutdownHooks();
   if (process.env.CORS_ORIGIN) app.enableCors({ origin: process.env.CORS_ORIGIN });
   app.setGlobalPrefix('api');
