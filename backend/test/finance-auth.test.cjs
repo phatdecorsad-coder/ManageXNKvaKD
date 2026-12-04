@@ -1,0 +1,16 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {merchandise,allocate,importTax,landedCost,profit}=require('../dist/finance.js');
+const {hashPassword,verifyPassword,issueSession,readSession}=require('../dist/auth.js');
+const {allowed}=require('../dist/access.js');
+test('foreign currency merchandise',()=>assert.equal(merchandise(10,100,25000).toString(),'25000000'));
+test('reject invalid exchange rate',()=>assert.throws(()=>merchandise(1,1,0)));
+test('allocation preserves cents',()=>{const a=allocate('100.01',[1,1,1]);assert.equal(a.reduce((s,v)=>s.plus(v)).toString(),'100.01');assert.deepEqual(a.map(v=>v.toFixed(2)),['33.34','33.33','33.34']);});
+test('zero allocation weights',()=>{assert.throws(()=>allocate(10,[0,0]));assert.deepEqual(allocate(0,[0,0]).map(String),['0','0']);});
+test('import VAT and landed cost',()=>{const t=importTax(1000000,'0.1',0,'0.1',0);assert.equal(t.duty.toString(),'100000');assert.equal(t.vat.toString(),'110000');assert.equal(t.costTax.toString(),'100000');assert.equal(landedCost(1000000,200000,t.costTax,10).unitCost.toString(),'130000');});
+test('blocked VAT included and capped',()=>{assert.equal(importTax(1000,0,0,'0.1',50).costTax.toString(),'50');assert.throws(()=>importTax(1000,0,0,'0.1',101));});
+test('profit after all operating expenses',()=>{const p=profit(1500000000,1100000000,15000000,92500000,58500000);assert.equal(p.gross.toString(),'400000000');assert.equal(p.beforeTax.toString(),'292500000');assert.equal(p.afterTax.toString(),'234000000');});
+test('missing tax remains unknown and losses retained',()=>{const p=profit(100,150,10,20);assert.equal(p.beforeTax.toString(),'-80');assert.equal(p.afterTax,null);});
+test('password verification',()=>{const p='test-only-password-123';const h=hashPassword(p);assert.notEqual(h,p);assert.equal(verifyPassword(p,h),true);assert.equal(verifyPassword('wrong',h),false);});
+test('session tampering rejected',()=>{process.env.JWT_SECRET='test-only-secret-not-for-production-123456';const t=issueSession('test-user');assert.equal(readSession(t),'test-user');assert.equal(readSession(t+'x'),null);});
+test('role restrictions',()=>{assert.equal(allowed('WAREHOUSE','finance','read'),false);assert.equal(allowed('DIRECTOR','finance','write'),false);assert.equal(allowed('ACCOUNTANT','finance','write'),true);assert.equal(allowed('ADMIN','audit','write'),false);});
