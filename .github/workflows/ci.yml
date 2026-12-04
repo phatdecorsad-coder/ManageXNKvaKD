@@ -56,3 +56,46 @@ jobs:
           node-version: '22'
       - run: npm install
       - run: npm run build
+  browser:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      JWT_SECRET: browser-ci-only-secret-not-for-production
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:3001
+      CORS_ORIGIN: http://127.0.0.1:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - working-directory: backend
+        run: |
+          npm install
+          npm run build
+          npm run db:migrate
+          ADMIN_EMAIL=browser-ci@example.invalid ADMIN_PASSWORD=Browser-CI-password-123 npm run admin:create
+          npm start > /tmp/erp-api.log 2>&1 &
+      - working-directory: frontend
+        run: |
+          npm install
+          npm install --no-save @playwright/test@1.56.1
+          npx playwright install --with-deps chromium
+          npm run build
+          npm start > /tmp/erp-web.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3001/api/health && curl -fsS http://127.0.0.1:3000 >/dev/null; then break; fi
+            sleep 2
+          done
+          npx playwright test e2e/smoke.spec.cjs --workers=1
+      - if: failure()
+        run: cat /tmp/erp-api.log /tmp/erp-web.log || true
