@@ -1,0 +1,49 @@
+import { PrismaClient, Prisma } from '@prisma/client';
+import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { readSession } from './auth';
+import { allowed } from './access';
+const zero = new Prisma.Decimal(0);
+export class ReportsService {
+ constructor(private db: PrismaClient) {}
+ private async auth(token:string) {
+ const id=readSession(token);
+ if(!id) throw new UnauthorizedException();
+ const u=await this.db.user.findUnique({where:{id}});
+ if(!u?.active) throw new UnauthorizedException();
+ if(!allowed(u.role,'finance','read')) throw new ForbiddenException();
+ }
+ async monthly(token:string,month:string) {
+ await this.auth(token);
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new BadRequestException('Use YYYY-MM');
+ const [y,m]=month.split('-').map(Number);
+ if(y<2000||y>2100) throw new BadRequestException('Invalid year');
+ const gte=new Date(Date.UTC(y,m-1,1)-7*3600000),lt=new Date(Date.UTC(y,m,1)-7*3600000);
+ return this.db.$transaction(async tx=>{
+ const orders=await tx.tradeOrder.findMany({where:{status:'COMPLETED',direction:{in:['EXPORT','DOMESTIC']},recognizedAt:{gte,lt}},include:{lines:{include:{movements:true}},logistics:true}});
+ const expenses=await tx.operatingExpense.aggregate({where:{date:{gte,lt}},_sum:{netAmount:true,nonDeductibleVat:true}});
+ const tax=await tx.incomeTax.findUnique({where:{month}});
+ let domestic=zero,exports=zero,cost=zero,logistics=zero;
+ const incomplete:string[]=[];
+ for(const o of orders){
+ for(const l of o.lines){
+ const revenue=l.quantity.mul(l.unitPrice).mul(o.exchangeRate).minus(l.discountVnd);
+ if(o.direction==='DOMESTIC') domestic=domestic.plus(revenue); else exports=exports.plus(revenue);
+ const movements=l.movements.filter(m=>m.quantitySigned.lt(0));
+ const shipped=movements.reduce((s,m)=>s.plus(m.quantitySigned.abs()),zero);
+ if(!shipped.eq(l.quantity)) incomplete.push(l.id);
+ cost=cost.plus(movements.reduce((s,m)=>s.plus(m.quantitySigned.abs().mul(m.unitCost)),zero));
+ }
+ if(o.direction==='EXPORT') logistics=logistics.plus(o.logistics.reduce((s,l)=>s.plus(l.amountVnd),zero));
+ }
+ const revenue=domestic.plus(exports), operating=(expenses._sum.netAmount??zero).plus(expenses._sum.nonDeductibleVat??zero);
+ const beforeTax=incomplete.length?null:revenue.minus(cost).minus(logistics).minus(operating);
+ return {month,domestic,exports,revenue,cost,logistics,operating,beforeTax,afterTax:beforeTax!==null&&tax?beforeTax.minus(tax.amount):null,margin:beforeTax!==null&&revenue.gt(0)?beforeTax.div(revenue):null,incomplete};
+ },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ }
+ async lowStock(token:string) {
+ await this.auth(token);
+ const [products,balances]=await this.db.$transaction([this.db.product.findMany({where:{minimumStock:{not:null}},select:{id:true,sku:true,name:true,minimumStock:true}}),this.db.stockMovement.groupBy({by:['productId'],_sum:{quantitySigned:true}})],{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ const map=new Map(balances.map(b=>[b.productId,b._sum.quantitySigned??zero]));
+ return products.map(p=>({...p,quantity:map.get(p.id)??zero})).filter(p=>p.minimumStock!==null&&p.quantity.lt(p.minimumStock));
+ }
+}
