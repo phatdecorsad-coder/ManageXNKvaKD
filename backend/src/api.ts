@@ -1,3 +1,4 @@
+import {PeriodService} from './period';
 import { Controller, Get, Post, Put, Body, Param, Query, Headers, UnauthorizedException, BadRequestException, HttpException, Ip } from '@nestjs/common';
 import { PrismaClient, Direction } from '@prisma/client';
 import { issueSession, verifyPassword, sessionClaims } from './auth';
@@ -68,6 +69,8 @@ export class ApiController {
  @Get('shipping/:orderId') async shippingList(@Headers('authorization') h:string,@Param('orderId') o:string){return shipping.list(await checkedToken(h),o);}
  @Post('shipping/:orderId/:kind') async shippingCreate(@Headers('authorization') h:string,@Param('orderId') o:string,@Param('kind') k:string,@Body() b:Record<string,unknown>){return shipping.save(await checkedToken(h),o,k,b);}
  @Put('shipping/:orderId/:kind/:id') async shippingUpdate(@Headers('authorization') h:string,@Param('orderId') o:string,@Param('kind') k:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return shipping.save(await checkedToken(h),o,k,b,id);}
+ @Get('periods') async periods(@Headers('authorization') h:string){return new PeriodService(database).list(await checkedToken(h));}
+ @Put('periods/:month') async setPeriod(@Headers('authorization') h:string,@Param('month') m:string,@Body() b:Record<string,unknown>){return new PeriodService(database).set(await checkedToken(h),m,b);}
  @Get('reports/dashboard') async dashboard(@Headers('authorization') h:string,@Query('month') m:string){return reports.dashboard(await checkedToken(h),m);}
  @Get('reports/annual') async annual(@Headers('authorization') h:string,@Query('year') y:string){return reports.annual(await checkedToken(h),y);}
  @Put('reports/income-tax/:month') async incomeTax(@Headers('authorization') h:string,@Param('month') m:string,@Body() b:Record<string,unknown>){return reports.saveTax(await checkedToken(h),m,b);}
