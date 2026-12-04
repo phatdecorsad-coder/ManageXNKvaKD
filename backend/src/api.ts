@@ -34,6 +34,8 @@ export class ApiController {
  @Post('expenses') expense(@Headers('authorization') h:string,@Body() b:Parameters<AccountingService['expense']>[1]){return accounting.expense(token(h),b);}
  @Get('expenses/total') expenseTotal(@Headers('authorization') h:string,@Query('from') f:string,@Query('to') t:string){return accounting.expenseTotal(token(h),f,t);}
  @Get('costing/:id') costing(@Headers('authorization') h:string,@Param('id') id:string){return logistics.costing(token(h),id);}
+ @Get('logistics/:id') listLogistics(@Headers('authorization') h:string,@Param('id') id:string){return logistics.list(token(h),id);}
+ @Put('import-tax/:id') saveTax(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return logistics.saveTax(token(h),id,b);}
  @Post('logistics') addLogistics(@Headers('authorization') h:string,@Body() b:Parameters<LogisticsService['addExpense']>[1]){return logistics.addExpense(token(h),b);}
  @Get('reports/monthly') monthly(@Headers('authorization') h:string,@Query('month') m:string){return reports.monthly(token(h),m);}
  @Get('reports/low-stock') lowStock(@Headers('authorization') h:string){return reports.lowStock(token(h));}
