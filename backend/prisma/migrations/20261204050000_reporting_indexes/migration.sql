@@ -1,0 +1,15 @@
+CREATE INDEX "TradeOrder_status_direction_recognizedAt_idx" ON "TradeOrder" ("status", "direction", "recognizedAt");
+CREATE INDEX "TradeOrder_partnerId_idx" ON "TradeOrder" ("partnerId");
+CREATE INDEX "OrderLine_orderId_idx" ON "OrderLine" ("orderId");
+CREATE INDEX "OrderLine_productId_idx" ON "OrderLine" ("productId");
+CREATE INDEX "Payment_orderId_date_idx" ON "Payment" ("orderId", "date");
+CREATE INDEX "StockMovement_lineId_idx" ON "StockMovement" ("lineId");
+CREATE INDEX "OperatingExpense_date_idx" ON "OperatingExpense" ("date");
+CREATE INDEX "Logistics_orderId_idx" ON "Logistics" ("orderId");
+CREATE INDEX "Shipment_orderId_idx" ON "Shipment" ("orderId");
+CREATE INDEX "Shipment_eta_idx" ON "Shipment" ("eta");
+CREATE INDEX "Document_orderId_idx" ON "Document" ("orderId");
+CREATE INDEX "OpeningDebt_type_partnerId_idx" ON "OpeningDebt" ("type", "partnerId");
+CREATE INDEX "OpeningPayment_debtId_date_idx" ON "OpeningPayment" ("debtId", "date");
+CREATE INDEX "CashEntry_date_idx" ON "CashEntry" ("date");
+CREATE INDEX "Audit_createdAt_idx" ON "Audit" ("createdAt");
