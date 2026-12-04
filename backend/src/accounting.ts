@@ -30,17 +30,19 @@ export class AccountingService {
  if(!allowed(user.role,'finance',action)) throw new ForbiddenException();
  return user;
  }
- async balances(token:string,page=1) {
+ async balances(token:string,page=1,type='ALL') {
  await this.auth(token,'read');
  if(!Number.isSafeInteger(page)||page<1||page>100000) throw new BadRequestException('Invalid page');
- const orders=await this.db.tradeOrder.findMany({where:{status:'COMPLETED'},include:{lines:true,payments:true,partner:true},orderBy:{id:'asc'},skip:(page-1)*50,take:50});
+ if(!['ALL','PAYABLE','RECEIVABLE'].includes(type))throw new BadRequestException('Invalid balance type');
+ const orders=await this.db.tradeOrder.findMany({where:{status:'COMPLETED',...(type==='PAYABLE'?{direction:'IMPORT' as const}:type==='RECEIVABLE'?{direction:{in:['EXPORT','DOMESTIC'] as ('EXPORT'|'DOMESTIC')[]}}:{})},include:{lines:true,payments:true,partner:true},orderBy:{id:'asc'},skip:(page-1)*50,take:50});
  return orders.map(o=>{
  const amount=o.lines.reduce((s,l)=>s.plus(l.quantity.mul(l.unitPrice).mul(o.exchangeRate).minus(l.discountVnd)),zero).toDecimalPlaces(2);
  const paid=o.payments.reduce((s,p)=>s.plus(p.amountVnd),zero);
  const remaining=amount.minus(paid);
- return {id:o.id,code:o.code,partner:o.partner.name,type:o.direction==='IMPORT'?'PAYABLE':'RECEIVABLE',amount,paid,remaining,dueAt:o.dueAt,overdue:remaining.gt(0)&&!!o.dueAt&&o.dueAt.getTime()<Date.now()};
+ return {id:o.id,code:o.code,partner:o.partner.name,type:o.direction==='IMPORT'?'PAYABLE':'RECEIVABLE',amount,paid,remaining,dueAt:o.dueAt,overdue:remaining.gt(0)&&!!o.dueAt&&new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(o.dueAt)<new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date())};
  });
  }
+ async paymentHistory(token:string,orderId:string){await this.auth(token,'read');return this.db.payment.findMany({where:{orderId},orderBy:[{date:'desc'},{id:'desc'}]});}
  async payment(token:string,input:{reference:string;orderId:string;date:string;amountVnd:string}) {
  const u=await this.auth(token,'write');
  const amountVnd=money(input.amountVnd);
