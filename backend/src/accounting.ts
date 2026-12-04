@@ -1,3 +1,4 @@
+import {periodGuard,monthOf} from './period';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { readSession } from './auth';
@@ -47,7 +48,7 @@ export class AccountingService {
  const u=await this.auth(token,'write');
  const amountVnd=money(input.amountVnd);
  if(amountVnd.isZero()) throw new BadRequestException('Payment must be positive');
- return this.db.$transaction(async tx=>{
+ return this.db.$transaction(async tx=>{await periodGuard(tx,monthOf(validDate(input.date)));
  const order=await tx.tradeOrder.findUnique({where:{id:input.orderId},include:{lines:true,payments:true}});
  if(!order||order.status==='CANCELLED') throw new BadRequestException('Invalid order');
  const total=order.lines.reduce((s,l)=>s.plus(l.quantity.mul(l.unitPrice).mul(order.exchangeRate).minus(l.discountVnd)),zero).toDecimalPlaces(2);
@@ -62,7 +63,7 @@ export class AccountingService {
  const u=await this.auth(token,'write');
  const netAmount=money(input.netAmount),nonDeductibleVat=money(input.nonDeductibleVat??0),paidAmount=money(input.paidAmount??0);
  if(netAmount.plus(nonDeductibleVat).isZero())throw new BadRequestException('Expense must be positive');
- return this.db.$transaction(async tx=>{
+ return this.db.$transaction(async tx=>{await periodGuard(tx,monthOf(validDate(input.date)));
  const e=await tx.operatingExpense.create({data:{reference:required(input.reference,100),date:validDate(input.date),category:required(input.category),description:required(input.description,1000),netAmount,nonDeductibleVat,paidAmount}});
  await tx.audit.create({data:{userId:u.id,action:'POST_EXPENSE',entity:'OperatingExpense',entityId:e.id}});
  return e;
