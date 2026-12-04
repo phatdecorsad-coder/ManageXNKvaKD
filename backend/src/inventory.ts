@@ -31,6 +31,25 @@ export class InventoryService {
  for(const r of rows){const x=map.get(r.productId)??{product:r.product,quantity:zero,value:zero};x.quantity=x.quantity.plus(r.quantitySigned);x.value=x.value.plus(r.quantitySigned.mul(r.unitCost));map.set(r.productId,x);}
  return Array.from(map.values()).map(x=>({...x,unitCost:x.quantity.gt(0)?x.value.div(x.quantity):null}));
  }
+ async reconcile(token:string,input:{reference:string;productId:string;warehouseId:string;expected:string;actual:string;reason:string;unitCost?:string}){
+ const user=await this.authorize(token,'write');if(user.role!=='ADMIN')throw new ForbiddenException();
+ if(typeof input?.reference!=='string'||!input.reference.trim()||input.reference.trim().length>100||typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>500)throw new BadRequestException('Invalid reconciliation reference or reason');
+ const parse=(v:string)=>{if(typeof v!=='string')throw new BadRequestException('Invalid count');return /^0(?:\.0{1,4})?$/.test(v)?zero:positive(v,4);};
+ const expected=parse(input.expected),actual=parse(input.actual);
+ return this.db.$transaction(async tx=>{
+ if(!await tx.product.findUnique({where:{id:input.productId}})||!await tx.warehouse.findUnique({where:{id:input.warehouseId}}))throw new BadRequestException('Unknown product or warehouse');
+ const rows=await tx.stockMovement.findMany({where:{productId:input.productId,warehouseId:input.warehouseId},select:{quantitySigned:true,unitCost:true}});
+ const balance=rows.reduce((s,m)=>s.plus(m.quantitySigned),zero),value=rows.reduce((s,m)=>s.plus(m.quantitySigned.mul(m.unitCost)),zero);
+ if(!balance.eq(expected))throw new BadRequestException('Stock changed; refresh and recount');
+ const delta=actual.minus(balance);if(delta.eq(0))throw new BadRequestException('No adjustment required');
+ const unitCost=balance.gt(0)?value.div(balance).toDecimalPlaces(4):positive(input.unitCost??'',4);
+ if(!unitCost.isFinite()||unitCost.lt(0))throw new BadRequestException('Invalid inventory valuation');
+ const movement=await tx.stockMovement.create({data:{reference:input.reference.trim(),productId:input.productId,warehouseId:input.warehouseId,date:new Date(),quantitySigned:delta,unitCost}});
+ await tx.audit.create({data:{userId:user.id,action:'RECONCILE_STOCK',entity:'StockMovement',entityId:movement.id}});
+ await tx.setting.create({data:{key:'reconciliation:'+movement.id,value:{reason:input.reason.trim(),expected:expected.toString(),actual:actual.toString(),delta:delta.toString()}}});
+ return movement;
+ },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
  async transfer(token:string,input:{reference:string;productId:string;fromWarehouseId:string;toWarehouseId:string;quantity:string}){
  const user=await this.authorize(token,'write');
  if(typeof input?.reference!=='string'||!input.reference.trim()||input.reference.trim().length>90||typeof input.productId!=='string'||typeof input.fromWarehouseId!=='string'||typeof input.toWarehouseId!=='string'||input.fromWarehouseId===input.toWarehouseId)throw new BadRequestException('Invalid transfer');
