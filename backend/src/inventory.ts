@@ -31,6 +31,26 @@ export class InventoryService {
  for(const r of rows){const x=map.get(r.productId)??{product:r.product,quantity:zero,value:zero};x.quantity=x.quantity.plus(r.quantitySigned);x.value=x.value.plus(r.quantitySigned.mul(r.unitCost));map.set(r.productId,x);}
  return Array.from(map.values()).map(x=>({...x,unitCost:x.quantity.gt(0)?x.value.div(x.quantity):null}));
  }
+ async transfer(token:string,input:{reference:string;productId:string;fromWarehouseId:string;toWarehouseId:string;quantity:string}){
+ const user=await this.authorize(token,'write');
+ if(typeof input?.reference!=='string'||!input.reference.trim()||input.reference.trim().length>90||typeof input.productId!=='string'||typeof input.fromWarehouseId!=='string'||typeof input.toWarehouseId!=='string'||input.fromWarehouseId===input.toWarehouseId)throw new BadRequestException('Invalid transfer');
+ const quantity=positive(input.quantity,4),reference=input.reference.trim();
+ return this.db.$transaction(async tx=>{
+ const warehouses=await tx.warehouse.count({where:{id:{in:[input.fromWarehouseId,input.toWarehouseId]}}});
+ if(warehouses!==2||!await tx.product.findUnique({where:{id:input.productId}}))throw new BadRequestException('Unknown warehouse or product');
+ const rows=await tx.stockMovement.findMany({where:{productId:input.productId,warehouseId:input.fromWarehouseId},select:{quantitySigned:true,unitCost:true}});
+ const balance=rows.reduce((s,m)=>s.plus(m.quantitySigned),zero),value=rows.reduce((s,m)=>s.plus(m.quantitySigned.mul(m.unitCost)),zero);
+ if(balance.lt(quantity))throw new BadRequestException('Insufficient stock');
+ const unitCost=value.div(balance).toDecimalPlaces(4);
+ if(!unitCost.isFinite()||unitCost.lt(0))throw new BadRequestException('Invalid inventory valuation');
+ const date=new Date();
+ const out=await tx.stockMovement.create({data:{reference:reference+':OUT',productId:input.productId,warehouseId:input.fromWarehouseId,date,quantitySigned:quantity.neg(),unitCost}});
+ const incoming=await tx.stockMovement.create({data:{reference:reference+':IN',productId:input.productId,warehouseId:input.toWarehouseId,date,quantitySigned:quantity,unitCost}});
+ await tx.audit.create({data:{userId:user.id,action:'TRANSFER_OUT',entity:'StockMovement',entityId:out.id}});
+ await tx.audit.create({data:{userId:user.id,action:'TRANSFER_IN',entity:'StockMovement',entityId:incoming.id}});
+ return {out,incoming};
+ },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
  async post(token:string,input:{reference:string;productId:string;warehouseId:string;lineId?:string;direction:'IN'|'OUT';quantity:string;unitCost?:string}) {
  const user=await this.authorize(token,'write');
  if(!input.reference?.trim()||input.reference.length>100||!['IN','OUT'].includes(input.direction)) throw new BadRequestException('Invalid movement');
