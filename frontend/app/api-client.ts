@@ -6,5 +6,5 @@ export async function request<T>(path:string, token?:string, body?:unknown, meth
  return response.json() as Promise<T>;
 }
 export const login=(email:string,password:string)=>request<{token:string;role:string}>('auth/login',undefined,{email,password});
-export const products=(token:string,search='',page=1)=>request<{items:{id:string;sku:string;name:string;category:string|null;unit:string|null;imageUrl?:string|null}[];total:number;page:number;size:number}>('products?search='+encodeURIComponent(search)+'&page='+page,token);
+export const products=(token:string,search='',page=1,includeImages=true)=>request<{items:{id:string;sku:string;name:string;category:string|null;unit:string|null;imageUrl?:string|null}[];total:number;page:number;size:number}>('products?search='+encodeURIComponent(search)+'&page='+page+'&images='+(includeImages?'1':'0'),token);
 export const monthly=(token:string,month:string)=>request<Record<string,unknown>>('reports/monthly?month='+encodeURIComponent(month),token);
