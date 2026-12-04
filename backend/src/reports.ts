@@ -49,6 +49,27 @@ export class ReportsService {
  return this.db.$transaction(async tx=>{const result=await tx.incomeTax.upsert({where:{month},create:{month,amount},update:{amount}});await tx.audit.create({data:{userId:u.id,action:'SAVE_INCOME_TAX',entity:'IncomeTax',entityId:month}});return result;});
  }
  async annual(token:string,year:string){await this.auth(token);if(!/^\d{4}$/.test(year)||Number(year)<2000||Number(year)>2100)throw new BadRequestException('Invalid year');const rows=[];for(let m=1;m<=12;m++)rows.push(await this.monthly(token,year+'-'+String(m).padStart(2,'0')));return rows;}
+ async dashboard(token:string,month:string){
+ const period=await this.monthly(token,month);
+ const current=await this.db.$transaction(async tx=>{
+ const orders=await tx.tradeOrder.findMany({where:{status:'COMPLETED'},include:{lines:true,payments:true}});
+ let payable=zero,receivable=zero,overduePayable=zero,overdueReceivable=zero;
+ const day=(d:Date)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(d);
+ const today=day(new Date());
+ for(const o of orders){const amount=o.lines.reduce((s,l)=>s.plus(l.quantity.mul(l.unitPrice).mul(o.exchangeRate).minus(l.discountVnd)),zero).toDecimalPlaces(2);const remaining=amount.minus(o.payments.reduce((s,p)=>s.plus(p.amountVnd),zero));const late=o.dueAt&&day(o.dueAt)<today;if(o.direction==='IMPORT'){payable=payable.plus(remaining);if(late&&remaining.gt(0))overduePayable=overduePayable.plus(remaining);}else{receivable=receivable.plus(remaining);if(late&&remaining.gt(0))overdueReceivable=overdueReceivable.plus(remaining);}}
+ const ledger=await tx.stockMovement.findMany({select:{quantitySigned:true,unitCost:true}});
+ const inventoryValue=ledger.reduce((s,m)=>s.plus(m.quantitySigned.mul(m.unitCost)),zero);
+ const shipments=await tx.shipment.findMany({where:{arrivedAt:null,order:{status:{in:['DRAFT','TRANSIT']}}},select:{id:true,departure:true,eta:true,order:{select:{code:true}}}});
+ const pendingShipments=shipments.filter(s=>s.departure&&day(s.departure)<=today);
+ const lateShipments=shipments.filter(s=>s.eta&&day(s.eta)<today);
+ const products=await tx.product.findMany({where:{minimumStock:{not:null}},select:{id:true,sku:true,name:true,minimumStock:true}});
+ const balances=await tx.stockMovement.groupBy({by:['productId'],_sum:{quantitySigned:true}});
+ const map=new Map(balances.map(b=>[b.productId,b._sum?.quantitySigned??zero]));
+ const lowStock=products.map(p=>({...p,quantity:map.get(p.id)??zero})).filter(p=>p.minimumStock!==null&&p.quantity.lt(p.minimumStock));
+ return {payable,receivable,overduePayable,overdueReceivable,inventoryValue,pendingShipments:pendingShipments.length,lateShipments:lateShipments.slice(0,20),lateShipmentCount:lateShipments.length,lowStock:lowStock.slice(0,20),lowStockCount:lowStock.length,asOf:new Date().toISOString()};
+ },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ return {period,current};
+ }
  async lowStock(token:string) {
  await this.auth(token);
  const [products,balances]=await this.db.$transaction(async tx=>{
