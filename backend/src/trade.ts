@@ -44,6 +44,13 @@ export class TradeService {
  return p;
  });
  }
+ async importPartners(token:string,input:unknown){
+ const u=await auth(this.db,token,'partners','write');
+ if(!Array.isArray(input)||input.length<1||input.length>100)throw new BadRequestException('Import 1–100 partners per batch');
+ const seen=new Set<string>();
+ const rows=input.map((v:unknown)=>{if(!v||typeof v!=='object'||Array.isArray(v))throw new BadRequestException('Invalid partner row');const b=v as Record<string,unknown>;const code=str(b.code,100),name=str(b.name,500),supplier=b.supplier===true,customer=b.customer===true;if(!supplier&&!customer)throw new BadRequestException('Select partner type');if(seen.has(code.toLowerCase()))throw new BadRequestException('Duplicate code: '+code);seen.add(code.toLowerCase());const email=opt(b.email);if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new BadRequestException('Invalid email: '+code);return {code,name,supplier,customer,email,country:opt(b.country),phone:opt(b.phone,50),address:opt(b.address,500)};});
+ return this.db.$transaction(async tx=>{let created=0;const skipped:string[]=[];for(const data of rows){const exists=await tx.partner.findFirst({where:{code:{equals:data.code,mode:'insensitive'}},select:{id:true}});if(exists){skipped.push(data.code);continue;}const result=await tx.partner.createMany({data:[data],skipDuplicates:true});if(!result.count){skipped.push(data.code);continue;}const p=await tx.partner.findUniqueOrThrow({where:{code:data.code}});await tx.audit.create({data:{userId:u.id,action:'IMPORT',entity:'Partner',entityId:p.id}});created++;}return {created,skipped};},{timeout:30000,isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
  async listOrders(token:string,direction:Direction,page=1) {
  const u=await auth(this.db,token,'trade','read');
  this.checkDirection(u.role,direction);
