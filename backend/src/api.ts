@@ -48,6 +48,8 @@ export class ApiController {
  @Post('orders') async createOrder(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return trade.createDraft(await checkedToken(h),b);}
  @Get('warehouse-orders') async warehouseOrders(@Headers('authorization') h:string,@Query('direction') d:string,@Query('page') p='1'){return inventory.orders(await checkedToken(h),d,Number(p));}
  @Get('warehouses') async warehouses(@Headers('authorization') h:string){return inventory.warehouses(await checkedToken(h));}
+ @Post('warehouses/import') async importWarehouses(@Headers('authorization') h:string,@Body() b:unknown){return inventory.importWarehouses(await checkedToken(h),b);}
+ @Post('inventory/opening/import') async importOpening(@Headers('authorization') h:string,@Body() b:unknown){return inventory.importOpening(await checkedToken(h),b);}
  @Post('warehouses') async createWarehouse(@Headers('authorization') h:string,@Body() b:{code:string;name:string}){return inventory.createWarehouse(await checkedToken(h),b);}
  @Get('inventory/:warehouse/movements') async movements(@Headers('authorization') h:string,@Param('warehouse') w:string,@Query('page') p='1'){return inventory.movements(await checkedToken(h),w,Number(p));}
  @Get('inventory/:warehouse') async stock(@Headers('authorization') h:string,@Param('warehouse') w:string){return inventory.balances(await checkedToken(h),w);}
