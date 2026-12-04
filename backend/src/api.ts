@@ -5,6 +5,7 @@ import { issueSession, verifyPassword, sessionClaims } from './auth';
 import { CatalogService } from './catalog';
 import { TradeService } from './trade';
 import { InventoryService } from './inventory';
+import {CashService} from './cash';
 import { AccountingService } from './accounting';
 import { LogisticsService } from './logistics';
 import { ReportsService } from './reports';
@@ -60,6 +61,10 @@ export class ApiController {
  @Post('opening-debts/import') async importOpeningDebts(@Headers('authorization') h:string,@Body() b:unknown){return accounting.importOpening(await checkedToken(h),b);}
  @Get('opening-debts/:id/payments') async openingHistory(@Headers('authorization') h:string,@Param('id') id:string){return accounting.openingHistory(await checkedToken(h),id);}
  @Post('opening-payments') async openingPayment(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return accounting.openingPayment(await checkedToken(h),b);}
+ @Get('cash/accounts') async cashAccounts(@Headers('authorization') h:string){return new CashService(database).accounts(await checkedToken(h));}
+ @Post('cash/accounts') async createCash(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return new CashService(database).create(await checkedToken(h),b);}
+ @Post('cash/entries') async cashPost(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return new CashService(database).post(await checkedToken(h),b);}
+ @Get('cash/entries/:id') async cashEntries(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') m:string,@Query('page') p='1'){return new CashService(database).entries(await checkedToken(h),id,m,Number(p));}
  @Get('balances') async balances(@Headers('authorization') h:string,@Query('page') p='1',@Query('type') t='ALL'){return accounting.balances(await checkedToken(h),Number(p),t);}
  @Get('payments/:orderId') async paymentHistory(@Headers('authorization') h:string,@Param('orderId') id:string){return accounting.paymentHistory(await checkedToken(h),id);}
  @Post('orders/:id/complete') async completeOrder(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.complete(await checkedToken(h),id,b);}
