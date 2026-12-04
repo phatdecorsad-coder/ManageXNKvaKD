@@ -1,0 +1,47 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {PrismaClient}=require('@prisma/client');
+const {AccountingService}=require('../dist/accounting.js');
+const {CashService}=require('../dist/cash.js');
+const {ReportsService}=require('../dist/reports.js');
+const {monthOf}=require('../dist/period.js');
+const {issueSession}=require('../dist/auth.js');
+test('financial postings remain atomic and do not duplicate profit',async()=>{
+ assert.equal(process.env.ERP_TEST_DB,'1');
+ assert.equal(process.env.DATABASE_URL,'postgresql://ci:ci@localhost:5432/ci');
+ const db=new PrismaClient();
+ try{
+ const u=await db.user.create({data:{email:'finance-ci@example.invalid',passwordHash:'test-only',role:'ADMIN'}});
+ const token=issueSession(u.id),acc=new AccountingService(db),cash=new CashService(db),reports=new ReportsService(db);
+ const partner=await db.partner.create({data:{code:'CI-FIN-P',name:'Test partner',supplier:true,customer:true}});
+ const product=await db.product.create({data:{sku:'CI-FIN-SKU',name:'Test product'}});
+ const a=await cash.create(token,{code:'CI-FIN-BANK',name:'Test bank',kind:'BANK',opening:'1000'});
+ const date=new Date().toISOString(),month=monthOf(new Date(date));
+ const make=(code,direction,price)=>db.tradeOrder.create({data:{code,direction,partnerId:partner.id,currency:'VND',exchangeRate:1,status:'DRAFT',lines:{create:{productId:product.id,quantity:1,unitPrice:price}}}});
+ const sale=await make('CI-FIN-SALE','DOMESTIC',500),purchase=await make('CI-FIN-BUY','IMPORT',2000);
+ const before=await reports.monthly(token,month);
+ const pay=(reference,orderId,amountVnd)=>acc.payment(token,{reference,orderId,amountVnd,date,accountId:a.id});
+ await pay('CI-FIN-R1',sale.id,'200');
+ await assert.rejects(pay('CI-FIN-R1',sale.id,'100'));
+ await assert.rejects(pay('CI-FIN-OVER',sale.id,'301'));
+ await assert.rejects(pay('CI-FIN-NOFUNDS',purchase.id,'1300'),/Insufficient cash/);
+ assert.equal(await db.payment.count({where:{orderId:purchase.id}}),0);
+ await pay('CI-FIN-P1',purchase.id,'300');
+ assert.equal((await acc.paymentHistory(token,sale.id)).length,1);
+ await acc.importOpening(token,[{code:'CI-FIN-OPEN',partnerCode:partner.code,type:'RECEIVABLE',amount:'400'}]);
+ const debt=await db.openingDebt.findUniqueOrThrow({where:{code:'CI-FIN-OPEN'}});
+ await acc.openingPayment(token,{reference:'CI-FIN-OP',debtId:debt.id,date:new Date().toISOString(),amountVnd:'100',accountId:a.id});
+ const exp=(reference,netAmount,paidAmount)=>acc.expense(token,{reference,date:new Date().toISOString(),category:'CI',description:'Test expense',netAmount,paidAmount,accountId:a.id});
+ await exp('CI-FIN-E1','150','150');
+ await exp('CI-FIN-E2','50','0');
+ await assert.rejects(exp('CI-FIN-EFAIL','2000','2000'),/Insufficient cash/);
+ assert.equal(await db.operatingExpense.count({where:{reference:'CI-FIN-EFAIL'}}),0);
+ const balance=(await cash.accounts(token)).find(x=>x.id===a.id);
+ assert.equal(balance.balance.toString(),'850');
+ assert.equal(await db.cashEntry.count({where:{accountId:a.id}}),4);
+ const after=await reports.monthly(token,month);
+ assert.equal(after.revenue.toString(),before.revenue.toString());
+ assert.equal(after.operating.minus(before.operating).toString(),'200');
+ assert.equal(after.beforeTax.minus(before.beforeTax).toString(),'-200');
+ }finally{await db.$disconnect()}
+});
