@@ -23,6 +23,11 @@ function limit(key:string,max:number){const now=Date.now();for(const [k,v] of at
 async function checkedToken(h:string|undefined){const t=token(h),claims=sessionClaims(t);if(!claims)throw new UnauthorizedException();const u=await database.user.findUnique({where:{id:claims.id},select:{active:true,sessionVersion:true}});if(!u?.active||u.sessionVersion!==claims.version)throw new UnauthorizedException();return t;}
 @Controller()
 export class ApiController {
+ @Post('office/attendance/check-in') async officeCheckIn(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.checkIn(await checkedToken(h),b);}
+ @Post('office/attendance/:id/check-out') async officeCheckOut(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.checkOut(await checkedToken(h),id,b);}
+ @Get('office/departments/:id/attendance') async officeAttendance(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') month:string){return office.attendance(await checkedToken(h),id,month);}
+ @Post('office/attendance/:id/approve') async officeApproveAttendance(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.approveAttendance(await checkedToken(h),id,b);}
+
  @Get('office/locations/:id/quota') async officeQuota(@Headers('authorization') h:string,@Param('id') id:string,@Query('day') day:string){return office.quota(await checkedToken(h),id,day);}
  @Post('office/quotas') async officeSaveQuota(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveQuota(await checkedToken(h),b);}
  @Post('office/schedule/closure') async officeClosure(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.closeSchedule(await checkedToken(h),b);}
