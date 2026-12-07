@@ -23,6 +23,10 @@ function limit(key:string,max:number){const now=Date.now();for(const [k,v] of at
 async function checkedToken(h:string|undefined){const t=token(h),claims=sessionClaims(t);if(!claims)throw new UnauthorizedException();const u=await database.user.findUnique({where:{id:claims.id},select:{active:true,sessionVersion:true}});if(!u?.active||u.sessionVersion!==claims.version)throw new UnauthorizedException();return t;}
 @Controller()
 export class ApiController {
+ @Post('office/salary-payments') async officeSalaryPayment(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.salaryPayment(await checkedToken(h),b);}
+ @Post('office/salary-payments/:id/reverse') async officeReverseSalary(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.reverseSalaryPayment(await checkedToken(h),id,b);}
+ @Get('office/departments/:id/salary-balances') async officeSalaryBalances(@Headers('authorization') h:string,@Param('id') id:string){return office.salaryBalances(await checkedToken(h),id);}
+
  @Post('office/departments/:id/payroll/finalize') async officeFinalizePayroll(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.finalizePayroll(await checkedToken(h),id,b);}
 
  @Post('office/payroll/policy') async officePayPolicy(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.payrollPolicy(await checkedToken(h),b);}
