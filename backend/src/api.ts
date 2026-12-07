@@ -1,3 +1,4 @@
+import {maintenanceDefaults,validateMaintenance} from './office-maintenance';
 import {OfficeService} from './office';
 import {PeriodService} from './period';
 import { Controller, Get, Post, Put, Body, Param, Query, Headers, ForbiddenException, UnauthorizedException, BadRequestException, HttpException, Ip } from '@nestjs/common';
@@ -30,6 +31,8 @@ export class ApiController {
 
  @Post('users/:id/reset-password') async resetPassword(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return system.resetPassword(await checkedToken(h),id,b);}
 
+ @Get('office/maintenance') async maintenanceStatus(@Headers('authorization') h:string){const t=await checkedToken(h),u=await database.user.findUnique({where:{id:sessionClaims(t)!.id}});if(u?.role!=='ADMIN')throw new ForbiddenException();const config=await database.setting.findUnique({where:{key:'office-maintenance-config'}});const runs=await database.setting.findMany({where:{key:{startsWith:'office-maintenance:'}},orderBy:{key:'desc'},take:30});const emails=await Promise.all(['PENDING','SENT','FAILED'].map(async state=>({state,count:await database.setting.count({where:{key:{startsWith:'office-email:'},value:{path:['state'],equals:state}}})})));return {config:config?.value??maintenanceDefaults,runs,emails,schedulerEnabled:process.env.OFFICE_MAINTENANCE_ENABLED==='true',emailEnabled:process.env.OFFICE_EMAIL_ENABLED==='true'};}
+ @Put('office/maintenance') async maintenanceConfig(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){const t=await checkedToken(h),u=await database.user.findUnique({where:{id:sessionClaims(t)!.id}});if(u?.role!=='ADMIN')throw new ForbiddenException();const value=validateMaintenance(b);return database.$transaction(async tx=>{await tx.setting.upsert({where:{key:'office-maintenance-config'},create:{key:'office-maintenance-config',value},update:{value}});await tx.audit.create({data:{userId:u.id,action:'SAVE',entity:'OfficeMaintenance',entityId:'config'}});return value;});}
  @Get('office/module-restrictions') async ownModuleRestrictions(@Headers('authorization') h:string){const t=await checkedToken(h);return system.moduleRestrictions(t,sessionClaims(t)!.id);}
 
  @Post('users/:id/revoke-sessions') async revokeSessions(@Headers('authorization') h:string,@Param('id') id:string){return system.revokeSessions(await checkedToken(h),id);}
