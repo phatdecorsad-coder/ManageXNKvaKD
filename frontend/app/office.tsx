@@ -1,4 +1,5 @@
 'use client';
+import OfficeBank from './office-bank';
 import {useEffect,useState,useRef} from 'react';
 import {request} from './api-client';
 import OfficeMaintenance from './office-maintenance';
@@ -28,6 +29,7 @@ export default function Office({token,role}:{token:string;role:string}){
  <label>Tìm nhân viên<input value={search} onChange={e=>Q(e.target.value)} placeholder="Mã, tên, email"/></label>{memberLoading?<p>Đang tải nhân viên…</p>:<div className="table-scroll"><table><thead><tr><th>Mã</th><th>Họ tên</th><th>Email</th><th>Vai trò</th><th>Duyệt</th>{admin&&<th>Đơn giá/giờ</th>}{admin&&<th>Thao tác</th>}</tr></thead><tbody>{members.filter(m=>(m.employeeCode+' '+m.employeeName+' '+m.user.email).toLowerCase().includes(search.toLowerCase())).map(m=><tr key={m.id}><td>{m.employeeCode}</td><td>{m.employeeName}</td><td>{m.user.email}</td><td>{m.manager?'Quản lý':'Nhân viên'}</td><td>{m.approved?'Đã duyệt':'Chờ duyệt'}</td>{admin&&<td>{Number(m.hourlyRate).toLocaleString('vi-VN')}</td>}{admin&&<td><button onClick={()=>{G({userId:m.userId,employeeCode:m.employeeCode,employeeName:m.employeeName,manager:m.manager,approved:m.approved,hourlyRate:String(m.hourlyRate)});E('');H('member')}}>Sửa</button></td>}</tr>)}</tbody></table>{!members.length&&<p>Chưa có thành viên.</p>}</div>}</>}
  {current?.active&&permitted('schedule')&&<OfficeSchedule key={selected} token={token} departmentId={selected} members={members} admin={admin}/>}
  {current?.active&&permitted('attendance')&&<OfficeAttendance key={'attendance-'+selected} token={token} departmentId={selected} members={members}/>}
+ {current?.active&&!memberLoading&&permitted('payroll')&&<OfficeBank key={'bank-'+selected} token={token} departmentId={selected} members={members} admin={admin}/>}
  {current?.active&&permitted('payroll')&&<OfficePayroll key={'payroll-'+selected} token={token} departmentId={selected} admin={admin}/>}
  {current?.active&&!memberLoading&&permitted('tasks')&&<OfficeTasks key={'tasks-'+selected} token={token} departmentId={selected} admin={admin} members={members}/>}
  {current?.active&&permitted('plans')&&<OfficePlans key={'plans-'+selected} token={token} departmentId={selected}/>}
