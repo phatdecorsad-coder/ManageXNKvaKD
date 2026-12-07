@@ -4,3 +4,11 @@ const {attendanceMinutes,attendanceMonthAllocation}=require('../dist/office-time
 test('overnight within month',()=>assert.deepEqual(attendanceMonthAllocation(new Date('2026-11-05T22:00:00+07:00'),new Date('2026-11-06T06:00:00+07:00'),0),[{month:'2026-11',minutes:480}]));
 test('cross month with proportional break',()=>assert.deepEqual(attendanceMonthAllocation(new Date('2026-11-30T22:00:00+07:00'),new Date('2026-12-01T06:00:00+07:00'),60),[{month:'2026-11',minutes:105},{month:'2026-12',minutes:315}]));
 test('year boundary and rounding conserve total',()=>{const a=new Date('2026-12-31T23:41:00+07:00'),b=new Date('2027-01-01T02:46:00+07:00');assert.deepEqual(attendanceMonthAllocation(a,b,0),[{month:'2027-01',minutes:180}]);assert.equal(attendanceMonthAllocation(a,b,0).reduce((s,p)=>s+p.minutes,0),attendanceMinutes(a,b,0));});
+
+test('allocation validation rejects invalid months duplicate months negative fractional and mismatched minutes',()=>{
+ const {validateAttendanceAllocation}=require('../dist/office-time');
+ const a=new Date('2026-11-30T22:00:00+07:00'),b=new Date('2026-12-01T06:00:00+07:00');
+ const valid=[{month:'2026-11',minutes:105},{month:'2026-12',minutes:315}];
+ assert.deepEqual(validateAttendanceAllocation(a,b,60,valid),valid);
+ for(const bad of [[valid[0],{month:'2027-01',minutes:315}],[valid[0],valid[0]],[{...valid[0],minutes:-1},valid[1]],[{...valid[0],minutes:105.5},valid[1]],[{...valid[0],minutes:106},valid[1]],[valid[0]]])assert.throws(()=>validateAttendanceAllocation(a,b,60,bad));
+});
