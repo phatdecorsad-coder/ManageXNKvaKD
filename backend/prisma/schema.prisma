@@ -265,6 +265,7 @@ model OfficeDepartment {
  members OfficeMembership[]
  locations OfficeLocation[]
  closures OfficeScheduleClosure[]
+ payrollPeriods OfficePayrollPeriod[]
 }
 model OfficeMembership {
  id String @id @default(uuid())
@@ -279,6 +280,7 @@ model OfficeMembership {
  hourlyRate Decimal @default(0) @db.Decimal(20,2)
  shifts OfficeShift[]
  attendance OfficeAttendance[]
+ payslips OfficePayslip[]
  @@unique([userId,departmentId])
  @@unique([departmentId,employeeCode])
 }
@@ -356,4 +358,30 @@ model OfficeEvidence {
  expiresAt DateTime
  @@unique([attendanceId,kind])
  @@index([expiresAt])
+}
+
+model OfficePayrollPeriod {
+ id String @id @default(uuid())
+ departmentId String
+ department OfficeDepartment @relation(fields:[departmentId],references:[id])
+ month String
+ status String @default("DRAFT")
+ finalizedAt DateTime?
+ payslips OfficePayslip[]
+ @@unique([departmentId,month])
+}
+model OfficePayslip {
+ id String @id @default(uuid())
+ periodId String
+ period OfficePayrollPeriod @relation(fields:[periodId],references:[id])
+ membershipId String
+ membership OfficeMembership @relation(fields:[membershipId],references:[id])
+ minutes Int
+ hourlyRate Decimal @db.Decimal(20,2)
+ gross Decimal @db.Decimal(20,2)
+ commission Decimal @default(0) @db.Decimal(20,2)
+ additions Decimal @default(0) @db.Decimal(20,2)
+ deductions Decimal @default(0) @db.Decimal(20,2)
+ net Decimal @db.Decimal(20,2)
+ @@unique([periodId,membershipId])
 }
