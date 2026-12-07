@@ -12,3 +12,28 @@ export function requiresApproval(actual:Date,planned:Date):boolean{
  if(!Number.isFinite(actual.getTime())||!Number.isFinite(planned.getTime()))throw new Error('Invalid timestamp');
  return actual.getTime()-planned.getTime()>15*60000;
 }
+
+/** Allocate already-rounded payable minutes across Vietnam calendar months.
+ * Without actual break timestamps, allocate proportionally to rounded interval.
+ * Largest remainder preserves the exact payable total; ties favor earlier months.
+ */
+export function attendanceMonthAllocation(start:Date,end:Date,breakMinutes:number):{month:string;minutes:number}[]{
+ const total=attendanceMinutes(start,end,breakMinutes);
+ const first=roundedTime(start,'IN'),last=roundedTime(end,'OUT');
+ if(last<=first)return [];
+ const parts:{month:string;weight:number;minutes:number;remainder:number}[]=[];
+ let cursor=first;
+ while(cursor<last){
+  const local=new Date(cursor*60000+25200000);
+  const month=local.toISOString().slice(0,7);
+  const boundary=(Date.UTC(local.getUTCFullYear(),local.getUTCMonth()+1,1)-25200000)/60000;
+  const next=Math.min(last,boundary),weight=next-cursor;
+  const numerator=total*weight,denominator=last-first;
+  parts.push({month,weight,minutes:Math.floor(numerator/denominator),remainder:numerator%denominator});
+  cursor=next;
+ }
+ const remaining=total-parts.reduce((s,p)=>s+p.minutes,0);
+ const ranked=[...parts].sort((a,b)=>b.remainder-a.remainder||a.month.localeCompare(b.month));
+ for(let i=0;i<remaining;i++)ranked[i].minutes++;
+ return parts.map(({month,minutes})=>({month,minutes}));
+}
