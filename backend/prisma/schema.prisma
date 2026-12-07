@@ -25,6 +25,7 @@ enum Direction {
   DOMESTIC
 }
 model User {
+ officeNotifications OfficeNotification[]
   id String @id @default(uuid())
   email String @unique
   passwordHash String
@@ -480,4 +481,16 @@ model OfficeDailyPlan {
  createdAt DateTime @default(now())
  updatedAt DateTime @updatedAt
  @@index([membershipId,day])
+}
+
+model OfficeNotification {
+ id String @id @default(uuid())
+ userId String
+ user User @relation(fields:[userId],references:[id])
+ kind String
+ title String
+ entityId String?
+ createdAt DateTime @default(now())
+ readAt DateTime?
+ @@index([userId,readAt,createdAt])
 }
