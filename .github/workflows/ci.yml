@@ -55,6 +55,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install
+      - run: node --test test/*.test.cjs
       - run: npm run build
   browser:
     runs-on: ubuntu-24.04
