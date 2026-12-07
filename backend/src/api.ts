@@ -21,9 +21,11 @@ function token(h:string|undefined){if(!h?.startsWith('Bearer '))throw new Unauth
 const attempts=new Map<string,{count:number;until:number}>();
 function limit(key:string,max:number){const now=Date.now();for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k);if(attempts.size>=10000&&!attempts.has(key))throw new HttpException('Too many requests',429);const v=attempts.get(key)??{count:0,until:now+15*60*1000};if(v.count>=max)throw new HttpException('Too many attempts',429);v.count++;attempts.set(key,v);}
 async function checkedModule(h:string|undefined,module:string){const t=await checkedToken(h);const claims=sessionClaims(t)!;const u=await database.user.findUniqueOrThrow({where:{id:claims.id},select:{role:true}});if(u.role!=='ADMIN'){const row=await database.setting.findUnique({where:{key:'module-restrictions:'+claims.id}});const policy=row?.value as Record<string,unknown>|undefined;if(policy?.[module]===false)throw new ForbiddenException('Module bị giới hạn');}return t;}
-async function checkedToken(h:string|undefined){const t=token(h),claims=sessionClaims(t);if(!claims)throw new UnauthorizedException();const u=await database.user.findUnique({where:{id:claims.id},select:{active:true,sessionVersion:true}});if(!u?.active||u.sessionVersion!==claims.version)throw new UnauthorizedException();return t;}
+async function checkedToken(h:string|undefined,allowPasswordChange=false){const t=token(h),claims=sessionClaims(t);if(!claims)throw new UnauthorizedException();const u=await database.user.findUnique({where:{id:claims.id},select:{active:true,sessionVersion:true}});if(!u?.active||u.sessionVersion!==claims.version)throw new UnauthorizedException();if(!allowPasswordChange&&(await database.setting.findUnique({where:{key:'password-change-required:'+claims.id}}))?.value===true)throw new ForbiddenException('Cần đổi mật khẩu');return t;}
 @Controller()
 export class ApiController {
+ @Post('users/:id/reset-password') async resetPassword(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return system.resetPassword(await checkedToken(h),id,b);}
+
  @Get('office/module-restrictions') async ownModuleRestrictions(@Headers('authorization') h:string){const t=await checkedToken(h);return system.moduleRestrictions(t,sessionClaims(t)!.id);}
 
  @Post('users/:id/revoke-sessions') async revokeSessions(@Headers('authorization') h:string,@Param('id') id:string){return system.revokeSessions(await checkedToken(h),id);}
@@ -103,12 +105,12 @@ export class ApiController {
  const email=b.email.trim().toLowerCase();limit('ip:'+ip,100);limit('account:'+email,10);
  const u=await database.user.findUnique({where:{email}});
  if(!u?.active||!verifyPassword(b.password,u.passwordHash))throw new UnauthorizedException('Invalid credentials');
- attempts.delete('account:'+email);return {token:issueSession(u.id,u.sessionVersion),role:u.role};
+ attempts.delete('account:'+email);const mustChangePassword=(await database.setting.findUnique({where:{key:'password-change-required:'+u.id}}))?.value===true;return {token:issueSession(u.id,u.sessionVersion),role:u.role,mustChangePassword};
  }
  @Get('users') async users(@Headers('authorization') h:string){return system.users(await checkedToken(h));}
  @Post('users') async createUser(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return system.create(await checkedToken(h),b);}
  @Put('users/:id') async updateUser(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return system.update(await checkedToken(h),id,b);}
- @Post('auth/password') async changePassword(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return system.changePassword(await checkedToken(h),b);}
+ @Post('auth/password') async changePassword(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return system.changePassword(await checkedToken(h,true),b);}
  @Get('audit') async audit(@Headers('authorization') h:string,@Query('page') p='1'){return system.audit(await checkedToken(h),Number(p));}
  @Get('settings/company') async company(@Headers('authorization') h:string){return system.settings(await checkedToken(h));}
  @Put('settings/company') async saveCompany(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return system.saveSettings(await checkedToken(h),b);}
