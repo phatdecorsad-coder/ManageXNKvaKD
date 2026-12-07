@@ -20,15 +20,20 @@ const office=new OfficeService(database);
 function token(h:string|undefined){if(!h?.startsWith('Bearer '))throw new UnauthorizedException();return h.slice(7);}
 const attempts=new Map<string,{count:number;until:number}>();
 function limit(key:string,max:number){const now=Date.now();for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k);if(attempts.size>=10000&&!attempts.has(key))throw new HttpException('Too many requests',429);const v=attempts.get(key)??{count:0,until:now+15*60*1000};if(v.count>=max)throw new HttpException('Too many attempts',429);v.count++;attempts.set(key,v);}
+async function checkedModule(h:string|undefined,module:string){const t=await checkedToken(h);const claims=sessionClaims(t)!;const u=await database.user.findUniqueOrThrow({where:{id:claims.id},select:{role:true}});if(u.role!=='ADMIN'){const row=await database.setting.findUnique({where:{key:'module-restrictions:'+claims.id}});const policy=row?.value as Record<string,unknown>|undefined;if(policy?.[module]===false)throw new ForbiddenException('Module bị giới hạn');}return t;}
 async function checkedToken(h:string|undefined){const t=token(h),claims=sessionClaims(t);if(!claims)throw new UnauthorizedException();const u=await database.user.findUnique({where:{id:claims.id},select:{active:true,sessionVersion:true}});if(!u?.active||u.sessionVersion!==claims.version)throw new UnauthorizedException();return t;}
 @Controller()
 export class ApiController {
- @Post('office/templates') async officeUploadTemplate(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.uploadTemplate(await checkedToken(h),b);}
- @Get('office/departments/:id/templates') async officeTemplates(@Headers('authorization') h:string,@Param('id') id:string){return office.templates(await checkedToken(h),id);}
- @Post('office/template-versions/:id/fields') async officeConfigureTemplate(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.configureTemplate(await checkedToken(h),id,b);}
- @Post('office/template-versions/:id/generate') async officeGenerateDocument(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.generateDocument(await checkedToken(h),id,b);}
- @Get('office/departments/:id/generated-documents') async officeGeneratedDocuments(@Headers('authorization') h:string,@Param('id') id:string){return office.generatedDocuments(await checkedToken(h),id);}
- @Get('office/generated-documents/:id/download') async officeDownloadGenerated(@Headers('authorization') h:string,@Param('id') id:string){return office.downloadGenerated(await checkedToken(h),id);}
+ @Post('users/:id/revoke-sessions') async revokeSessions(@Headers('authorization') h:string,@Param('id') id:string){return system.revokeSessions(await checkedToken(h),id);}
+ @Get('users/:id/module-restrictions') async moduleRestrictions(@Headers('authorization') h:string,@Param('id') id:string){return system.moduleRestrictions(await checkedToken(h),id);}
+ @Put('users/:id/module-restrictions') async saveModuleRestrictions(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return system.saveModuleRestrictions(await checkedToken(h),id,b);}
+
+ @Post('office/templates') async officeUploadTemplate(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.uploadTemplate(await checkedModule(h,'documents'),b);}
+ @Get('office/departments/:id/templates') async officeTemplates(@Headers('authorization') h:string,@Param('id') id:string){return office.templates(await checkedModule(h,'documents'),id);}
+ @Post('office/template-versions/:id/fields') async officeConfigureTemplate(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.configureTemplate(await checkedModule(h,'documents'),id,b);}
+ @Post('office/template-versions/:id/generate') async officeGenerateDocument(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.generateDocument(await checkedModule(h,'documents'),id,b);}
+ @Get('office/departments/:id/generated-documents') async officeGeneratedDocuments(@Headers('authorization') h:string,@Param('id') id:string){return office.generatedDocuments(await checkedModule(h,'documents'),id);}
+ @Get('office/generated-documents/:id/download') async officeDownloadGenerated(@Headers('authorization') h:string,@Param('id') id:string){return office.downloadGenerated(await checkedModule(h,'documents'),id);}
 
  @Get('office/notifications') async officeNotifications(@Headers('authorization') h:string){return office.notifications(await checkedToken(h));}
  @Post('office/notifications/read') async officeReadNotifications(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.readNotifications(await checkedToken(h),b);}
@@ -36,55 +41,55 @@ export class ApiController {
  @Get('office/me') async officeMe(@Headers('authorization') h:string){return office.myProfile(await checkedToken(h));}
  @Post('office/me/profile') async officeSaveProfile(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveProfile(await checkedToken(h),b);}
 
- @Get('office/departments/:id/plans') async officePlans(@Headers('authorization') h:string,@Param('id') id:string,@Query('from') from:string,@Query('to') to:string){return office.dailyPlans(await checkedToken(h),id,from,to);}
- @Post('office/plans') async officeSavePlan(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveDailyPlan(await checkedToken(h),b);}
+ @Get('office/departments/:id/plans') async officePlans(@Headers('authorization') h:string,@Param('id') id:string,@Query('from') from:string,@Query('to') to:string){return office.dailyPlans(await checkedModule(h,'plans'),id,from,to);}
+ @Post('office/plans') async officeSavePlan(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveDailyPlan(await checkedModule(h,'plans'),b);}
 
- @Get('office/tasks/:id/details') async officeTaskDetails(@Headers('authorization') h:string,@Param('id') id:string){return office.taskDetails(await checkedToken(h),id);}
- @Post('office/tasks/:id/details') async officeTaskDetailWrite(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.taskDetailWrite(await checkedToken(h),id,b);}
+ @Get('office/tasks/:id/details') async officeTaskDetails(@Headers('authorization') h:string,@Param('id') id:string){return office.taskDetails(await checkedModule(h,'tasks'),id);}
+ @Post('office/tasks/:id/details') async officeTaskDetailWrite(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.taskDetailWrite(await checkedModule(h,'tasks'),id,b);}
 
- @Post('office/teams') async officeSaveTeam(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveTeam(await checkedToken(h),b);}
- @Post('office/teams/:id/members') async officeAddTeamMember(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.addTeamMember(await checkedToken(h),id,b);}
- @Get('office/departments/:id/teams') async officeTeams(@Headers('authorization') h:string,@Param('id') id:string){return office.teams(await checkedToken(h),id);}
- @Post('office/tasks') async officeCreateTask(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.createTask(await checkedToken(h),b);}
- @Get('office/departments/:id/tasks') async officeTasks(@Headers('authorization') h:string,@Param('id') id:string){return office.tasks(await checkedToken(h),id);}
- @Post('office/tasks/:id/status') async officeTaskStatus(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.taskStatus(await checkedToken(h),id,b);}
+ @Post('office/teams') async officeSaveTeam(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveTeam(await checkedModule(h,'tasks'),b);}
+ @Post('office/teams/:id/members') async officeAddTeamMember(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.addTeamMember(await checkedModule(h,'tasks'),id,b);}
+ @Get('office/departments/:id/teams') async officeTeams(@Headers('authorization') h:string,@Param('id') id:string){return office.teams(await checkedModule(h,'tasks'),id);}
+ @Post('office/tasks') async officeCreateTask(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.createTask(await checkedModule(h,'tasks'),b);}
+ @Get('office/departments/:id/tasks') async officeTasks(@Headers('authorization') h:string,@Param('id') id:string){return office.tasks(await checkedModule(h,'tasks'),id);}
+ @Post('office/tasks/:id/status') async officeTaskStatus(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.taskStatus(await checkedModule(h,'tasks'),id,b);}
 
- @Post('office/bank-details') async officeSaveBank(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveBankDetails(await checkedToken(h),b);}
- @Get('office/departments/:id/bank-details/:userId') async officeBank(@Headers('authorization') h:string,@Param('id') id:string,@Param('userId') userId:string){return office.bankDetails(await checkedToken(h),userId,id);}
- @Get('office/payslips/:id/transfer-details') async officeTransferDetails(@Headers('authorization') h:string,@Param('id') id:string){return office.salaryTransferDetails(await checkedToken(h),id);}
+ @Post('office/bank-details') async officeSaveBank(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveBankDetails(await checkedModule(h,'payroll'),b);}
+ @Get('office/departments/:id/bank-details/:userId') async officeBank(@Headers('authorization') h:string,@Param('id') id:string,@Param('userId') userId:string){return office.bankDetails(await checkedModule(h,'payroll'),userId,id);}
+ @Get('office/payslips/:id/transfer-details') async officeTransferDetails(@Headers('authorization') h:string,@Param('id') id:string){return office.salaryTransferDetails(await checkedModule(h,'payroll'),id);}
 
- @Post('office/salary-payments') async officeSalaryPayment(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.salaryPayment(await checkedToken(h),b);}
- @Post('office/salary-payments/:id/reverse') async officeReverseSalary(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.reverseSalaryPayment(await checkedToken(h),id,b);}
- @Get('office/departments/:id/salary-balances') async officeSalaryBalances(@Headers('authorization') h:string,@Param('id') id:string){return office.salaryBalances(await checkedToken(h),id);}
+ @Post('office/salary-payments') async officeSalaryPayment(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.salaryPayment(await checkedModule(h,'payroll'),b);}
+ @Post('office/salary-payments/:id/reverse') async officeReverseSalary(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.reverseSalaryPayment(await checkedModule(h,'payroll'),id,b);}
+ @Get('office/departments/:id/salary-balances') async officeSalaryBalances(@Headers('authorization') h:string,@Param('id') id:string){return office.salaryBalances(await checkedModule(h,'payroll'),id);}
 
- @Post('office/departments/:id/payroll/finalize') async officeFinalizePayroll(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.finalizePayroll(await checkedToken(h),id,b);}
+ @Post('office/departments/:id/payroll/finalize') async officeFinalizePayroll(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.finalizePayroll(await checkedModule(h,'payroll'),id,b);}
 
- @Post('office/payroll/policy') async officePayPolicy(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.payrollPolicy(await checkedToken(h),b);}
- @Get('office/departments/:id/payroll') async officePayroll(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') month:string){return office.payrollPreview(await checkedToken(h),id,month);}
+ @Post('office/payroll/policy') async officePayPolicy(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.payrollPolicy(await checkedModule(h,'payroll'),b);}
+ @Get('office/departments/:id/payroll') async officePayroll(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') month:string){return office.payrollPreview(await checkedModule(h,'payroll'),id,month);}
 
- @Post('office/attendance/supplement') async officeSupplement(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.supplementAttendance(await checkedToken(h),b);}
- @Get('office/attendance/:id/history') async officeAttendanceHistory(@Headers('authorization') h:string,@Param('id') id:string){return office.attendanceHistory(await checkedToken(h),id);}
+ @Post('office/attendance/supplement') async officeSupplement(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.supplementAttendance(await checkedModule(h,'attendance'),b);}
+ @Get('office/attendance/:id/history') async officeAttendanceHistory(@Headers('authorization') h:string,@Param('id') id:string){return office.attendanceHistory(await checkedModule(h,'attendance'),id);}
 
- @Post('office/attendance/:id/edit-grant') async officeGrantEdit(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.grantAttendanceEdit(await checkedToken(h),id,b);}
- @Post('office/attendance/:id/edit') async officeEditAttendance(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.editAttendance(await checkedToken(h),id,b);}
+ @Post('office/attendance/:id/edit-grant') async officeGrantEdit(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.grantAttendanceEdit(await checkedModule(h,'attendance'),id,b);}
+ @Post('office/attendance/:id/edit') async officeEditAttendance(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.editAttendance(await checkedModule(h,'attendance'),id,b);}
 
- @Get('office/evidence/:id') async officeEvidence(@Headers('authorization') h:string,@Param('id') id:string){return office.viewEvidence(await checkedToken(h),id);}
- @Post('office/evidence/purge') async officePurgeEvidence(@Headers('authorization') h:string){return office.purgeEvidence(await checkedToken(h));}
+ @Get('office/evidence/:id') async officeEvidence(@Headers('authorization') h:string,@Param('id') id:string){return office.viewEvidence(await checkedModule(h,'attendance'),id);}
+ @Post('office/evidence/purge') async officePurgeEvidence(@Headers('authorization') h:string){return office.purgeEvidence(await checkedModule(h,'attendance'));}
 
- @Post('office/attendance/check-in') async officeCheckIn(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.checkIn(await checkedToken(h),b);}
- @Post('office/attendance/:id/check-out') async officeCheckOut(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.checkOut(await checkedToken(h),id,b);}
- @Get('office/departments/:id/attendance') async officeAttendance(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') month:string){return office.attendance(await checkedToken(h),id,month);}
- @Post('office/attendance/:id/approve') async officeApproveAttendance(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.approveAttendance(await checkedToken(h),id,b);}
+ @Post('office/attendance/check-in') async officeCheckIn(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.checkIn(await checkedModule(h,'attendance'),b);}
+ @Post('office/attendance/:id/check-out') async officeCheckOut(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.checkOut(await checkedModule(h,'attendance'),id,b);}
+ @Get('office/departments/:id/attendance') async officeAttendance(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') month:string){return office.attendance(await checkedModule(h,'attendance'),id,month);}
+ @Post('office/attendance/:id/approve') async officeApproveAttendance(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.approveAttendance(await checkedModule(h,'attendance'),id,b);}
 
- @Get('office/locations/:id/quota') async officeQuota(@Headers('authorization') h:string,@Param('id') id:string,@Query('day') day:string){return office.quota(await checkedToken(h),id,day);}
- @Post('office/quotas') async officeSaveQuota(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveQuota(await checkedToken(h),b);}
- @Post('office/schedule/closure') async officeClosure(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.closeSchedule(await checkedToken(h),b);}
- @Post('office/shifts/:id/cancel') async officeCancelShift(@Headers('authorization') h:string,@Param('id') id:string){return office.cancelShift(await checkedToken(h),id);}
+ @Get('office/locations/:id/quota') async officeQuota(@Headers('authorization') h:string,@Param('id') id:string,@Query('day') day:string){return office.quota(await checkedModule(h,'schedule'),id,day);}
+ @Post('office/quotas') async officeSaveQuota(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveQuota(await checkedModule(h,'schedule'),b);}
+ @Post('office/schedule/closure') async officeClosure(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.closeSchedule(await checkedModule(h,'schedule'),b);}
+ @Post('office/shifts/:id/cancel') async officeCancelShift(@Headers('authorization') h:string,@Param('id') id:string){return office.cancelShift(await checkedModule(h,'schedule'),id);}
 
- @Get('office/departments/:id/locations') async officeLocations(@Headers('authorization') h:string,@Param('id') id:string){return office.locations(await checkedToken(h),id);}
- @Post('office/locations') async officeSaveLocation(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveLocation(await checkedToken(h),b);}
- @Get('office/departments/:id/shifts') async officeShifts(@Headers('authorization') h:string,@Param('id') id:string,@Query('from') from:string,@Query('to') to:string){return office.shifts(await checkedToken(h),id,from,to);}
- @Post('office/shifts') async officeRegisterShift(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.registerShift(await checkedToken(h),b);}
+ @Get('office/departments/:id/locations') async officeLocations(@Headers('authorization') h:string,@Param('id') id:string){return office.locations(await checkedModule(h,'schedule'),id);}
+ @Post('office/locations') async officeSaveLocation(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveLocation(await checkedModule(h,'schedule'),b);}
+ @Get('office/departments/:id/shifts') async officeShifts(@Headers('authorization') h:string,@Param('id') id:string,@Query('from') from:string,@Query('to') to:string){return office.shifts(await checkedModule(h,'schedule'),id,from,to);}
+ @Post('office/shifts') async officeRegisterShift(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.registerShift(await checkedModule(h,'schedule'),b);}
 
  @Get('office/departments') async officeDepartments(@Headers('authorization') h:string){return office.departments(await checkedToken(h));}
  @Post('office/departments') async officeSaveDepartment(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveDepartment(await checkedToken(h),b);}
