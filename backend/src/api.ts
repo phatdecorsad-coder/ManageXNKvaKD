@@ -90,6 +90,7 @@ export class ApiController {
  @Post('office/attendance/check-in') async officeCheckIn(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.checkIn(await checkedModule(h,'attendance'),b);}
  @Post('office/attendance/:id/check-out') async officeCheckOut(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.checkOut(await checkedModule(h,'attendance'),id,b);}
  @Get('office/departments/:id/attendance') async officeAttendance(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') month:string){return office.attendance(await checkedModule(h,'attendance'),id,month);}
+ @Post('office/attendance/:id/allocation') async officeSaveAllocation(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.saveAttendanceAllocation(await checkedModule(h,'payroll'),id,b);}
  @Post('office/attendance/:id/approve') async officeApproveAttendance(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.approveAttendance(await checkedModule(h,'attendance'),id,b);}
 
  @Get('office/locations/:id/quota') async officeQuota(@Headers('authorization') h:string,@Param('id') id:string,@Query('day') day:string){return office.quota(await checkedModule(h,'schedule'),id,day);}
