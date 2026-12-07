@@ -1,0 +1,5 @@
+CREATE TABLE "OfficeAttendance" ("id" TEXT PRIMARY KEY,"membershipId" TEXT NOT NULL REFERENCES "OfficeMembership"("id") ON DELETE RESTRICT ON UPDATE CASCADE,"shiftId" TEXT REFERENCES "OfficeShift"("id") ON DELETE SET NULL ON UPDATE CASCADE,"actualIn" TIMESTAMP(3) NOT NULL,"actualOut" TIMESTAMP(3),"breakMinutes" INTEGER NOT NULL DEFAULT 0,"paidMinutes" INTEGER,"status" TEXT NOT NULL DEFAULT 'OPEN',"reason" TEXT NOT NULL DEFAULT '',CHECK ("actualOut" IS NULL OR "actualOut">"actualIn"));
+CREATE INDEX "OfficeAttendance_membershipId_actualIn_idx" ON "OfficeAttendance"("membershipId","actualIn");
+CREATE TABLE "OfficeEvidence" ("id" TEXT PRIMARY KEY,"attendanceId" TEXT NOT NULL REFERENCES "OfficeAttendance"("id") ON DELETE RESTRICT ON UPDATE CASCADE,"kind" TEXT NOT NULL,"capturedAt" TIMESTAMP(3) NOT NULL,"latitude" DOUBLE PRECISION NOT NULL,"longitude" DOUBLE PRECISION NOT NULL,"accuracy" DOUBLE PRECISION NOT NULL,"mime" TEXT NOT NULL,"data" BYTEA,"expiresAt" TIMESTAMP(3) NOT NULL);
+CREATE UNIQUE INDEX "OfficeEvidence_attendanceId_kind_key" ON "OfficeEvidence"("attendanceId","kind");
+CREATE INDEX "OfficeEvidence_expiresAt_idx" ON "OfficeEvidence"("expiresAt");
