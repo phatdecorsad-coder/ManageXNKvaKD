@@ -1,0 +1,2 @@
+CREATE TABLE "OfficeNotification" ("id" TEXT PRIMARY KEY,"userId" TEXT NOT NULL REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE,"kind" TEXT NOT NULL,"title" TEXT NOT NULL,"entityId" TEXT,"createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,"readAt" TIMESTAMP(3));
+CREATE INDEX "OfficeNotification_userId_readAt_createdAt_idx" ON "OfficeNotification"("userId","readAt","createdAt");
