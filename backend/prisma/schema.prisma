@@ -266,6 +266,7 @@ model OfficeDepartment {
  locations OfficeLocation[]
  closures OfficeScheduleClosure[]
  payrollPeriods OfficePayrollPeriod[]
+ teams OfficeTeam[]
 }
 model OfficeMembership {
  id String @id @default(uuid())
@@ -398,4 +399,36 @@ model OfficeSalaryPayment {
  note String
  reversalOf String? @unique
  @@index([payslipId,date])
+}
+
+model OfficeTeam {
+ id String @id @default(uuid())
+ departmentId String
+ department OfficeDepartment @relation(fields:[departmentId],references:[id])
+ name String
+ members OfficeTeamMember[]
+ tasks OfficeTask[]
+ @@unique([departmentId,name])
+}
+model OfficeTeamMember {
+ teamId String
+ team OfficeTeam @relation(fields:[teamId],references:[id])
+ membershipId String
+ membership OfficeMembership @relation(fields:[membershipId],references:[id])
+ @@id([teamId,membershipId])
+}
+model OfficeTask {
+ id String @id @default(uuid())
+ teamId String
+ team OfficeTeam @relation(fields:[teamId],references:[id])
+ assigneeId String
+ assignee OfficeMembership @relation(fields:[assigneeId],references:[id])
+ creatorId String
+ title String
+ description String
+ dueAt DateTime
+ priority String
+ status String @default("TODO")
+ createdAt DateTime @default(now())
+ @@index([teamId,status,dueAt])
 }
