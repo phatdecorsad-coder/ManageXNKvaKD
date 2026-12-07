@@ -282,6 +282,8 @@ model OfficeMembership {
  shifts OfficeShift[]
  attendance OfficeAttendance[]
  payslips OfficePayslip[]
+ teamMemberships OfficeTeamMember[]
+ assignedTasks OfficeTask[]
  @@unique([userId,departmentId])
  @@unique([departmentId,employeeCode])
 }
