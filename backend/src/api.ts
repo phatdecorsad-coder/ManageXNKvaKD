@@ -24,6 +24,10 @@ async function checkedModule(h:string|undefined,module:string){const t=await che
 async function checkedToken(h:string|undefined,allowPasswordChange=false){const t=token(h),claims=sessionClaims(t);if(!claims)throw new UnauthorizedException();const u=await database.user.findUnique({where:{id:claims.id},select:{active:true,sessionVersion:true}});if(!u?.active||u.sessionVersion!==claims.version)throw new UnauthorizedException();if(!allowPasswordChange&&(await database.setting.findUnique({where:{key:'password-change-required:'+claims.id}}))?.value===true)throw new ForbiddenException('Cần đổi mật khẩu');return t;}
 @Controller()
 export class ApiController {
+ @Post('auth/register') async register(@Body() b:Record<string,unknown>,@Ip() ip:string){limit('register:'+ip,5);return system.register(b);}
+ @Post('auth/forgot-password') async forgotPassword(@Body() b:Record<string,unknown>,@Ip() ip:string){limit('forgot:'+ip,5);return system.requestReset(b);}
+ @Get('account-requests') async accountRequests(@Headers('authorization') h:string){return system.accountRequests(await checkedToken(h));}
+
  @Post('users/:id/reset-password') async resetPassword(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return system.resetPassword(await checkedToken(h),id,b);}
 
  @Get('office/module-restrictions') async ownModuleRestrictions(@Headers('authorization') h:string){const t=await checkedToken(h);return system.moduleRestrictions(t,sessionClaims(t)!.id);}
