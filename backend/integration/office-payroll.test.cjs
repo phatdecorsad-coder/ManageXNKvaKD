@@ -92,3 +92,35 @@ test('office payroll lifecycle on isolated CI database',async()=>{
  assert.equal(String((await office.salaryBalances(a,dept.id))[0].remaining),'240000');
  }finally{await db.$disconnect()}
 });
+
+test('confirmed cross-month attendance is counted once across two finalized periods',async()=>{
+ assert.equal(process.env.ERP_TEST_DB,'1');assert.equal(process.env.DATABASE_URL,'postgresql://ci:ci@localhost:5432/ci');
+ const db=new PrismaClient(),office=new OfficeService(db);
+ try{
+ const admin=await db.user.findUniqueOrThrow({where:{email:'payroll-admin@example.invalid'}});
+ const employee=await db.user.findUniqueOrThrow({where:{email:'payroll-worker@example.invalid'}});
+ const a=issueSession(admin.id),e=issueSession(employee.id);
+ const dept=await office.saveDepartment(a,{code:'CI-CROSS-MONTH',name:'CI Cross Month',active:true});
+ const m=await office.saveMember(a,{departmentId:dept.id,userId:employee.id,employeeCode:'002',employeeName:'CI Worker',approved:true,manager:false,hourlyRate:'32000'});
+ const now=new Date(Date.now()+25200000);
+ const boundary=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-3,1)-25200000);
+ const start=new Date(+boundary-7200000),end=new Date(+boundary+21600000);
+ const first=monthOf(start),second=monthOf(end);
+ const record=await office.supplementAttendance(a,{membershipId:m.id,actualIn:start.toISOString(),actualOut:end.toISOString(),breakMinutes:60,reason:'CI cross month'});
+ await office.approveAttendance(a,record.id,{approved:true,reason:'CI approval'});
+ const proposal={allocation:[{month:first,minutes:105},{month:second,minutes:315}],reason:'CI confirmation'};
+ await assert.rejects(office.finalizePayroll(a,dept.id,{month:first}));
+ await assert.rejects(office.saveAttendanceAllocation(e,record.id,proposal));
+ await assert.rejects(office.saveAttendanceAllocation(a,record.id,{...proposal,allocation:[{month:first,minutes:106},{month:second,minutes:315}]}));
+ await office.saveAttendanceAllocation(a,record.id,proposal);
+ const [left]=await office.payrollPreview(a,dept.id,first),[right]=await office.payrollPreview(a,dept.id,second);
+ assert.equal(left.minutes,105);assert.equal(right.minutes,315);assert.equal(left.minutes+right.minutes,record.paidMinutes);
+ assert.equal(left.valid,true);assert.equal(right.valid,true);
+ assert.equal((await office.payrollPreview(e,dept.id,first))[0].minutes,105);
+ await office.finalizePayroll(a,dept.id,{month:first});
+ await assert.rejects(office.saveAttendanceAllocation(a,record.id,proposal));
+ await office.finalizePayroll(a,dept.id,{month:second});
+ assert.equal((await office.payrollPreview(a,dept.id,first))[0].minutes,105);
+ assert.equal((await office.payrollPreview(a,dept.id,second))[0].minutes,315);
+ }finally{await db.$disconnect()}
+});
