@@ -54,6 +54,16 @@ test('HTTP security smoke test on isolated CI database',async()=>{
  const restricted=await (await call('/auth/login','POST',{email,password})).json();
  assert.equal((await call('/office/departments/nonexistent/payroll?month=2026-11','GET',undefined,restricted.token)).status,403);
  assert.equal((await call('/office/module-restrictions','GET',undefined,restricted.token)).status,200);
+ const deptA=await db.officeDepartment.create({data:{code:'CI-OFF-A',name:'CI A'}});
+ const deptB=await db.officeDepartment.create({data:{code:'CI-OFF-B',name:'CI B'}});
+ await db.officeMembership.create({data:{departmentId:deptA.id,userId:employee.id,employeeCode:'001',employeeName:'CI Employee',approved:true,hourlyRate:32000}});
+ await db.officeMembership.create({data:{departmentId:deptA.id,userId:u.id,employeeCode:'002',employeeName:'CI Peer',approved:true,hourlyRate:40000}});
+ await db.officeMembership.create({data:{departmentId:deptB.id,userId:u.id,employeeCode:'003',employeeName:'CI Peer B',approved:true,hourlyRate:40000}});
+ const ownMembers=await call('/office/departments/'+deptA.id+'/members','GET',undefined,restricted.token);
+ assert.equal(ownMembers.status,200);
+ const ownRows=await ownMembers.json();assert.equal(ownRows.length,1);assert.equal(ownRows[0].userId,employee.id);assert.equal(Object.hasOwn(ownRows[0],'hourlyRate'),false);
+ assert.equal((await call('/office/departments/'+deptB.id+'/members','GET',undefined,restricted.token)).status,403);
+ const adminRows=await (await call('/office/departments/'+deptA.id+'/members','GET',undefined,adminToken)).json();assert.equal(adminRows.length,2);assert.ok(adminRows.every(r=>Object.hasOwn(r,'hourlyRate')));
  const cors=await call('/products','OPTIONS',undefined,undefined,{Origin:origin,'Access-Control-Request-Method':'GET'});
  assert.equal(cors.headers.get('access-control-allow-origin'),origin);
  const other=await call('/products','OPTIONS',undefined,undefined,{Origin:'https://other.example.invalid','Access-Control-Request-Method':'GET'});
