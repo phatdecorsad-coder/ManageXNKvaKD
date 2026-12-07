@@ -278,6 +278,7 @@ model OfficeMembership {
  approved Boolean @default(false)
  hourlyRate Decimal @default(0) @db.Decimal(20,2)
  shifts OfficeShift[]
+ attendance OfficeAttendance[]
  @@unique([userId,departmentId])
  @@unique([departmentId,employeeCode])
 }
@@ -305,6 +306,7 @@ model OfficeShift {
  endsAt DateTime
  breakMinutes Int @default(0)
  note String @default("")
+ attendance OfficeAttendance[]
  createdAt DateTime @default(now())
  @@index([membershipId,startsAt])
  @@index([locationId,startsAt])
@@ -323,4 +325,35 @@ model OfficeScheduleClosure {
  day String
  closed Boolean @default(true)
  @@id([departmentId,day])
+}
+
+model OfficeAttendance {
+ id String @id @default(uuid())
+ membershipId String
+ membership OfficeMembership @relation(fields:[membershipId],references:[id])
+ shiftId String?
+ shift OfficeShift? @relation(fields:[shiftId],references:[id])
+ actualIn DateTime
+ actualOut DateTime?
+ breakMinutes Int @default(0)
+ paidMinutes Int?
+ status String @default("OPEN")
+ reason String @default("")
+ evidence OfficeEvidence[]
+ @@index([membershipId,actualIn])
+}
+model OfficeEvidence {
+ id String @id @default(uuid())
+ attendanceId String
+ attendance OfficeAttendance @relation(fields:[attendanceId],references:[id])
+ kind String
+ capturedAt DateTime
+ latitude Float
+ longitude Float
+ accuracy Float
+ mime String
+ data Bytes?
+ expiresAt DateTime
+ @@unique([attendanceId,kind])
+ @@index([expiresAt])
 }
