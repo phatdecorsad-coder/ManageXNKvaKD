@@ -65,6 +65,23 @@ test('office payroll lifecycle on isolated CI database',async()=>{
  await assert.rejects(office.reverseSalaryPayment(a,p.id,{reference:'CI-LINKED-REV',note:'CI correction'}));
  const correction=await office.reverseSalaryPayment(a,p.id,{reference:'CI-LINKED-REV',note:'CI correction',confirmCashCorrection:true});
  const reports=new ReportsService(db);
+ const adminReport=await reports.monthly(a,month);
+ const adminDept=adminReport.payrollDepartments.find(x=>x.code==='CI-PAYROLL');
+ assert.equal(String(adminDept.commission),'16000');
+ assert.equal(String(adminDept.total),'256000');
+ for(const role of ['DIRECTOR','ACCOUNTANT']){
+  const viewer=await db.user.create({data:{email:'payroll-'+role.toLowerCase()+'@example.invalid',passwordHash:hash,role}});
+  const token=issueSession(viewer.id);
+  const report=await reports.monthly(token,month);
+  assert.equal(Object.hasOwn(report,'payrollCommission'),false);
+  assert.equal(Object.hasOwn(report,'payrollNet'),false);
+  const department=report.payrollDepartments.find(x=>x.code==='CI-PAYROLL');
+  assert.equal(Object.hasOwn(department,'commission'),false);
+  assert.equal(Object.hasOwn(department,'employeePay'),false);
+  assert.equal(String(department.total),'256000');
+  await assert.rejects(reports.payrollReconciliation(token,current));
+ }
+ await assert.rejects(reports.monthly(e,month));
  await assert.rejects(reports.payrollReconciliation(e,current));
  const reconciliation=await reports.payrollReconciliation(a,current);
  assert.equal(reconciliation.rows.find(r=>r.reference===linked.reference).status,'MATCHED');
