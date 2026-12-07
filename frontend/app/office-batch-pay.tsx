@@ -1,0 +1,13 @@
+'use client';
+import {useState,useRef} from 'react';
+import {request} from './api-client';
+type Balance={payslipId:string;month:string;employeeCode:string;employeeName:string;remaining:string};
+type Item=Balance&{reference:string;state:'READY'|'RECORDED'|'ERROR';error?:string};
+export default function OfficeBatchPay({token,balances,onDone}:{token:string;balances:Balance[];onDone:()=>void}){
+ const [items,S]=useState<Item[]>([]),[busy,B]=useState(false),[confirmed,C]=useState(false);const lock=useRef(false);
+ const eligible=balances.filter(b=>Number(b.remaining)>0);
+ const pending=items.filter(i=>i.state!=='RECORDED');
+ async function submit(){if(lock.current||!confirmed||!pending.length)return;lock.current=true;B(true);C(false);
+ try{for(const i of pending){try{await request('office/salary-payments',token,{payslipId:i.payslipId,reference:i.reference,kind:'PAYMENT',amount:i.remaining,note:'Ghi nhận trả lương hàng loạt'});S(v=>v.map(x=>x.reference===i.reference?{...x,state:'RECORDED',error:undefined}:x))}catch(e){S(v=>v.map(x=>x.reference===i.reference?{...x,state:'ERROR',error:e instanceof Error?e.message:'Không xác định'}:x))}}}finally{lock.current=false;B(false);onDone()}}
+ return <section><h3>Ghi nhận trả lương hàng loạt</h3><p>Chỉ chọn các phiếu đã thực sự chuyển tiền. Không thực hiện chuyển khoản ngân hàng.</p><div className="table-scroll"><table><thead><tr><th>Chọn</th><th>Kỳ</th><th>Nhân viên</th><th>Số tiền (đ)</th><th>Kết quả</th></tr></thead><tbody>{[...items,...eligible.filter(b=>!items.some(i=>i.payslipId===b.payslipId))].map(b=>{const i=items.find(x=>x.payslipId===b.payslipId);return <tr key={b.payslipId}><td><input aria-label={'Chọn '+b.employeeCode+' '+b.month} type="checkbox" checked={!!i} disabled={busy||!!i&&i.state!=='READY'} onChange={e=>{C(false);S(v=>e.target.checked?[...v,{...b,reference:crypto.randomUUID(),state:'READY'}]:v.filter(x=>x.payslipId!==b.payslipId))}}/></td><td>{b.month}</td><td>{b.employeeName}</td><td>{Number(b.remaining).toLocaleString('vi-VN')}</td><td>{i?.state==='RECORDED'?'Đã ghi nhận':i?.state==='ERROR'?'Cần đối chiếu / thử lại: '+i.error:i?'Chờ xác nhận':''}</td></tr>})}</tbody></table></div><p>Chờ ghi nhận: {pending.length} phiếu · {pending.reduce((a,b)=>a+Number(b.remaining),0).toLocaleString('vi-VN')} đ</p><label><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>C(e.target.checked)}/> Tôi xác nhận đã chuyển đúng số tiền cho từng phiếu được chọn.</label><button disabled={busy||!confirmed||!pending.length} onClick={()=>void submit()}>{busy?'Đang ghi nhận…':'Ghi nhận / thử lại phiếu lỗi'}</button><p>Giữ nguyên trang khi có lỗi để thử lại cùng mã giao dịch; đối chiếu lịch sử trước khi tạo đợt mới.</p></section>
+}
