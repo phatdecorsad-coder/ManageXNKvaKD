@@ -23,6 +23,11 @@ function limit(key:string,max:number){const now=Date.now();for(const [k,v] of at
 async function checkedToken(h:string|undefined){const t=token(h),claims=sessionClaims(t);if(!claims)throw new UnauthorizedException();const u=await database.user.findUnique({where:{id:claims.id},select:{active:true,sessionVersion:true}});if(!u?.active||u.sessionVersion!==claims.version)throw new UnauthorizedException();return t;}
 @Controller()
 export class ApiController {
+ @Get('office/departments/:id/locations') async officeLocations(@Headers('authorization') h:string,@Param('id') id:string){return office.locations(await checkedToken(h),id);}
+ @Post('office/locations') async officeSaveLocation(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveLocation(await checkedToken(h),b);}
+ @Get('office/departments/:id/shifts') async officeShifts(@Headers('authorization') h:string,@Param('id') id:string,@Query('from') from:string,@Query('to') to:string){return office.shifts(await checkedToken(h),id,from,to);}
+ @Post('office/shifts') async officeRegisterShift(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.registerShift(await checkedToken(h),b);}
+
  @Get('office/departments') async officeDepartments(@Headers('authorization') h:string){return office.departments(await checkedToken(h));}
  @Post('office/departments') async officeSaveDepartment(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveDepartment(await checkedToken(h),b);}
  @Get('office/departments/:id/members') async officeMembers(@Headers('authorization') h:string,@Param('id') id:string){return office.members(await checkedToken(h),id);}
