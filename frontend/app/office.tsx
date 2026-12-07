@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useState,useRef} from 'react';
 import {request} from './api-client';
+import OfficeMaintenance from './office-maintenance';
 import OfficeSchedule from './office-schedule';
 import OfficeAttendance from './office-attendance';
 import OfficePayroll from './office-payroll';
@@ -31,5 +32,6 @@ export default function Office({token,role}:{token:string;role:string}){
  {current?.active&&!memberLoading&&permitted('tasks')&&<OfficeTasks key={'tasks-'+selected} token={token} departmentId={selected} admin={admin} members={members}/>}
  {current?.active&&permitted('plans')&&<OfficePlans key={'plans-'+selected} token={token} departmentId={selected}/>}
  {current?.active&&!memberLoading&&permitted('documents')&&<OfficeDocuments key={'documents-'+selected} token={token} departmentId={selected} manage={admin||members.some(m=>m.manager&&m.approved)}/>}
+ {admin&&<OfficeMaintenance token={token}/>}
  <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!busy)H(null)}} style={{width:'min(560px, 92vw)',maxHeight:'85vh',overflow:'auto',borderRadius:12,padding:24}}><form onSubmit={e=>{e.preventDefault();void save()}}><h3>{modal==='department'?'Thông tin phòng ban':'Thông tin thành viên'}</h3>{error&&<p role="alert">{error}</p>}{modal==='department'?<><label>Mã phòng ban<input required maxLength={40} value={deptForm.code} readOnly={departments.some(d=>d.code===deptForm.code)} onChange={e=>F(v=>({...v,code:e.target.value}))}/></label><label>Tên phòng ban<input required maxLength={120} value={deptForm.name} onChange={e=>F(v=>({...v,name:e.target.value}))}/></label><label><input type="checkbox" checked={deptForm.active} onChange={e=>F(v=>({...v,active:e.target.checked}))}/> Hoạt động</label></>:<><label>Tài khoản<select required value={memberForm.userId} onChange={e=>G(v=>({...v,userId:e.target.value}))}><option value="">Chọn tài khoản</option>{users.map(u=><option key={u.id} value={u.id}>{u.email}{u.active?'':' (Đã khóa)'}</option>)}</select></label><label>Mã nhân viên<input required maxLength={40} value={memberForm.employeeCode} onChange={e=>G(v=>({...v,employeeCode:e.target.value}))}/></label><label>Họ tên<input required maxLength={120} value={memberForm.employeeName} onChange={e=>G(v=>({...v,employeeName:e.target.value}))}/></label><label>Đơn giá giờ (VNĐ)<input required type="number" min="0" step="0.01" value={memberForm.hourlyRate} onChange={e=>G(v=>({...v,hourlyRate:e.target.value}))}/></label><label><input type="checkbox" checked={memberForm.manager} onChange={e=>G(v=>({...v,manager:e.target.checked}))}/> Quản lý ban</label><label><input type="checkbox" checked={memberForm.approved} onChange={e=>G(v=>({...v,approved:e.target.checked}))}/> Đã duyệt</label></>}<button disabled={busy}>{busy?'Đang lưu…':'Lưu'}</button> <button type="button" disabled={busy} onClick={()=>H(null)}>Hủy</button></form></dialog></div>
 }
