@@ -23,6 +23,9 @@ function limit(key:string,max:number){const now=Date.now();for(const [k,v] of at
 async function checkedToken(h:string|undefined){const t=token(h),claims=sessionClaims(t);if(!claims)throw new UnauthorizedException();const u=await database.user.findUnique({where:{id:claims.id},select:{active:true,sessionVersion:true}});if(!u?.active||u.sessionVersion!==claims.version)throw new UnauthorizedException();return t;}
 @Controller()
 export class ApiController {
+ @Post('office/attendance/supplement') async officeSupplement(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.supplementAttendance(await checkedToken(h),b);}
+ @Get('office/attendance/:id/history') async officeAttendanceHistory(@Headers('authorization') h:string,@Param('id') id:string){return office.attendanceHistory(await checkedToken(h),id);}
+
  @Post('office/attendance/:id/edit-grant') async officeGrantEdit(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.grantAttendanceEdit(await checkedToken(h),id,b);}
  @Post('office/attendance/:id/edit') async officeEditAttendance(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.editAttendance(await checkedToken(h),id,b);}
 
