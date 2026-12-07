@@ -37,3 +37,17 @@ export function attendanceMonthAllocation(start:Date,end:Date,breakMinutes:numbe
  for(let i=0;i<remaining;i++)ranked[i].minutes++;
  return parts.map(({month,minutes})=>({month,minutes}));
 }
+
+/** Validate a proposed allocation before it can be persisted or used for payroll. */
+export function validateAttendanceAllocation(start:Date,end:Date,breakMinutes:number,proposal:unknown):{month:string;minutes:number}[]{
+ const expected=attendanceMonthAllocation(start,end,breakMinutes);
+ if(!Array.isArray(proposal)||proposal.length!==expected.length)throw new Error('Invalid allocation months');
+ const allowed=new Set(expected.map(p=>p.month)),seen=new Set<string>();
+ const result:{month:string;minutes:number}[]=[];
+ for(const p of proposal){
+  if(!p||typeof p.month!=='string'||!allowed.has(p.month)||seen.has(p.month)||!Number.isSafeInteger(p.minutes)||p.minutes<0)throw new Error('Invalid allocation entry');
+  seen.add(p.month);result.push({month:p.month,minutes:p.minutes});
+ }
+ if(result.reduce((s,p)=>s+p.minutes,0)!==attendanceMinutes(start,end,breakMinutes))throw new Error('Allocation total mismatch');
+ return result.sort((a,b)=>a.month.localeCompare(b.month));
+}
