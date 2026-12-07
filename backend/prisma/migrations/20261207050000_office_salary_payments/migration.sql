@@ -1,0 +1,2 @@
+CREATE TABLE "OfficeSalaryPayment" ("id" TEXT PRIMARY KEY,"reference" TEXT NOT NULL UNIQUE,"payslipId" TEXT NOT NULL REFERENCES "OfficePayslip"("id") ON DELETE RESTRICT ON UPDATE CASCADE,"kind" TEXT NOT NULL,"amount" DECIMAL(20,2) NOT NULL,"date" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,"note" TEXT NOT NULL,"reversalOf" TEXT UNIQUE, CHECK ("amount" <> 0));
+CREATE INDEX "OfficeSalaryPayment_payslipId_date_idx" ON "OfficeSalaryPayment"("payslipId","date");
