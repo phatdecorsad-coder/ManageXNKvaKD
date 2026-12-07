@@ -383,5 +383,19 @@ model OfficePayslip {
  additions Decimal @default(0) @db.Decimal(20,2)
  deductions Decimal @default(0) @db.Decimal(20,2)
  net Decimal @db.Decimal(20,2)
+ payments OfficeSalaryPayment[]
  @@unique([periodId,membershipId])
+}
+
+model OfficeSalaryPayment {
+ id String @id @default(uuid())
+ reference String @unique
+ payslipId String
+ payslip OfficePayslip @relation(fields:[payslipId],references:[id])
+ kind String
+ amount Decimal @db.Decimal(20,2)
+ date DateTime @default(now())
+ note String
+ reversalOf String? @unique
+ @@index([payslipId,date])
 }
