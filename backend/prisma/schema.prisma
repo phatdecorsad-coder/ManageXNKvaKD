@@ -259,6 +259,7 @@ model CashEntry {
 }
 
 model OfficeDepartment {
+ templates OfficeDocumentTemplate[]
  id String @id @default(uuid())
  code String @unique
  name String
@@ -493,4 +494,48 @@ model OfficeNotification {
  createdAt DateTime @default(now())
  readAt DateTime?
  @@index([userId,readAt,createdAt])
+}
+
+model OfficeDocumentTemplate {
+ id String @id @default(uuid())
+ departmentId String
+ department OfficeDepartment @relation(fields:[departmentId],references:[id])
+ code String
+ name String
+ versions OfficeTemplateVersion[]
+ @@unique([departmentId,code])
+}
+model OfficeTemplateVersion {
+ id String @id @default(uuid())
+ templateId String
+ template OfficeDocumentTemplate @relation(fields:[templateId],references:[id])
+ version Int
+ filename String
+ format String
+ data Bytes
+ createdBy String
+ createdAt DateTime @default(now())
+ fields OfficeTemplateField[]
+ documents OfficeGeneratedDocument[]
+ @@unique([templateId,version])
+}
+model OfficeTemplateField {
+ id String @id @default(uuid())
+ versionId String
+ version OfficeTemplateVersion @relation(fields:[versionId],references:[id])
+ key String
+ label String
+ locator String
+ required Boolean @default(true)
+ @@unique([versionId,key])
+}
+model OfficeGeneratedDocument {
+ id String @id @default(uuid())
+ versionId String
+ version OfficeTemplateVersion @relation(fields:[versionId],references:[id])
+ filename String
+ data Bytes
+ createdBy String
+ createdAt DateTime @default(now())
+ @@index([createdBy,createdAt])
 }
