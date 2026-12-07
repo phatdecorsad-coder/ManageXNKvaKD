@@ -1,3 +1,4 @@
+import {OfficeService} from './office';
 import {PeriodService} from './period';
 import { Controller, Get, Post, Put, Body, Param, Query, Headers, UnauthorizedException, BadRequestException, HttpException, Ip } from '@nestjs/common';
 import { PrismaClient, Direction } from '@prisma/client';
@@ -15,12 +16,18 @@ export const database = new PrismaClient();
 const catalog=new CatalogService(database), trade=new TradeService(database), inventory=new InventoryService(database), accounting=new AccountingService(database), logistics=new LogisticsService(database), reports=new ReportsService(database);
 const shipping=new ShippingService(database);
 const system=new SystemService(database);
+const office=new OfficeService(database);
 function token(h:string|undefined){if(!h?.startsWith('Bearer '))throw new UnauthorizedException();return h.slice(7);}
 const attempts=new Map<string,{count:number;until:number}>();
 function limit(key:string,max:number){const now=Date.now();for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k);if(attempts.size>=10000&&!attempts.has(key))throw new HttpException('Too many requests',429);const v=attempts.get(key)??{count:0,until:now+15*60*1000};if(v.count>=max)throw new HttpException('Too many attempts',429);v.count++;attempts.set(key,v);}
 async function checkedToken(h:string|undefined){const t=token(h),claims=sessionClaims(t);if(!claims)throw new UnauthorizedException();const u=await database.user.findUnique({where:{id:claims.id},select:{active:true,sessionVersion:true}});if(!u?.active||u.sessionVersion!==claims.version)throw new UnauthorizedException();return t;}
 @Controller()
 export class ApiController {
+ @Get('office/departments') async officeDepartments(@Headers('authorization') h:string){return office.departments(await checkedToken(h));}
+ @Post('office/departments') async officeSaveDepartment(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveDepartment(await checkedToken(h),b);}
+ @Get('office/departments/:id/members') async officeMembers(@Headers('authorization') h:string,@Param('id') id:string){return office.members(await checkedToken(h),id);}
+ @Post('office/members') async officeSaveMember(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveMember(await checkedToken(h),b);}
+
  @Post('auth/login') async login(@Body() b:{email:string;password:string},@Ip() ip:string){
  if(typeof b?.email!=='string'||typeof b?.password!=='string'||b.email.length>254||b.password.length>256)throw new BadRequestException();
  const email=b.email.trim().toLowerCase();limit('ip:'+ip,100);limit('account:'+email,10);
