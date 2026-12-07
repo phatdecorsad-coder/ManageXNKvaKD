@@ -1,0 +1,47 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {PrismaClient}=require('@prisma/client');
+const {OfficeService}=require('../dist/office');
+const {issueSession,hashPassword}=require('../dist/auth');
+test('office payroll lifecycle on isolated CI database',async()=>{
+ assert.equal(process.env.ERP_TEST_DB,'1');
+ assert.equal(process.env.DATABASE_URL,'postgresql://ci:ci@localhost:5432/ci');
+ const db=new PrismaClient(),office=new OfficeService(db);
+ try{
+ const hash=hashPassword('CI-office-test-password');
+ const admin=await db.user.create({data:{email:'payroll-admin@example.invalid',passwordHash:hash,role:'ADMIN'}});
+ const employee=await db.user.create({data:{email:'payroll-worker@example.invalid',passwordHash:hash,role:'SALES'}});
+ const a=issueSession(admin.id),e=issueSession(employee.id);
+ const dept=await office.saveDepartment(a,{code:'CI-PAYROLL',name:'CI Payroll',active:true});
+ const m=await office.saveMember(a,{departmentId:dept.id,userId:employee.id,employeeCode:'001',employeeName:'CI Worker',approved:true,manager:false,hourlyRate:'32000'});
+ const now=new Date(Date.now()+25200000);
+ const month=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-1,1)).toISOString().slice(0,7);
+ const input={membershipId:m.id,actualIn:month+'-05T08:00:00+07:00',actualOut:month+'-05T17:00:00+07:00',breakMinutes:60,reason:'CI fixture'};
+ const record=await office.supplementAttendance(a,input);
+ assert.equal(record.paidMinutes,480);
+ await assert.rejects(office.supplementAttendance(a,input));
+ await office.payrollPolicy(a,{membershipId:m.id,month,commission:'2000',additions:'0',deductions:'0'});
+ let [row]=await office.payrollPreview(a,dept.id,month);
+ assert.equal(row.minutes,0);assert.equal(row.valid,false);
+ await assert.rejects(office.finalizePayroll(a,dept.id,{month}));
+ await assert.rejects(office.approveAttendance(e,record.id,{approved:true,reason:'unauthorized'}));
+ await office.approveAttendance(a,record.id,{approved:true,reason:'CI approval'});
+ [row]=await office.payrollPreview(a,dept.id,month);
+ assert.equal(row.minutes,480);assert.equal(String(row.gross),'256000');assert.equal(String(row.commission),'16000');assert.equal(String(row.net),'240000');
+ const [self]=await office.payrollPreview(e,dept.id,month);assert.equal(Object.hasOwn(self,'gross'),false);assert.equal(Object.hasOwn(self,'commission'),false);
+ const period=await office.finalizePayroll(a,dept.id,{month});
+ assert.equal((await office.finalizePayroll(a,dept.id,{month})).id,period.id);
+ await assert.rejects(office.supplementAttendance(a,{...input,actualIn:month+'-06T08:00:00+07:00',actualOut:month+'-06T17:00:00+07:00'}));
+ const [balance]=await office.salaryBalances(a,dept.id);
+ const payment={reference:'CI-PAY-001',payslipId:balance.payslipId,kind:'PAYMENT',amount:'100000',note:'CI payment'};
+ await assert.rejects(office.salaryPayment(e,payment));
+ const paid=await office.salaryPayment(a,payment);
+ assert.equal((await office.salaryPayment(a,payment)).id,paid.id);
+ await assert.rejects(office.salaryPayment(a,{...payment,reference:'CI-PAY-002',amount:'140001'}));
+ assert.equal(String((await office.salaryBalances(a,dept.id))[0].remaining),'140000');
+ const reversal={reference:'CI-REV-001',note:'CI reversal'};
+ const reversed=await office.reverseSalaryPayment(a,paid.id,reversal);
+ assert.equal((await office.reverseSalaryPayment(a,paid.id,reversal)).id,reversed.id);
+ assert.equal(String((await office.salaryBalances(a,dept.id))[0].remaining),'240000');
+ }finally{await db.$disconnect()}
+});
