@@ -24,6 +24,14 @@ export class ReportsService {
  const orders=await tx.tradeOrder.findMany({where:{status:'COMPLETED',direction:{in:['EXPORT','DOMESTIC']},recognizedAt:{gte,lt}},include:{lines:{include:{movements:true}},logistics:true}});
  const expenses=await tx.operatingExpense.aggregate({where:{date:{gte,lt}},_sum:{netAmount:true,nonDeductibleVat:true}});
  const tax=await tx.incomeTax.findUnique({where:{month}});
+ const policy=await tx.setting.findUnique({where:{key:'payroll-expense-start-month'}});
+ const start=typeof policy?.value==='string'&&/^20\d{2}-(0[1-9]|1[0-2])$/.test(policy.value)?policy.value:null;
+ const payrollPeriods=await tx.officePayrollPeriod.findMany({where:{month,status:'FINALIZED'},include:{department:{select:{code:true,name:true}},payslips:{select:{net:true,commission:true}}}});
+ const payrollDepartments=payrollPeriods.map(p=>({code:p.department.code,name:p.department.name,employeePay:p.payslips.reduce((s,x)=>s.plus(x.net),zero),commission:p.payslips.reduce((s,x)=>s.plus(x.commission),zero)}));
+ const payrollNet=payrollDepartments.reduce((s,p)=>s.plus(p.employeePay),zero);
+ const payrollCommission=payrollDepartments.reduce((s,p)=>s.plus(p.commission),zero);
+ const payrollIncluded=start!==null&&month>=start;
+ const payrollExpense=payrollIncluded?payrollNet.plus(payrollCommission):zero;
  let domestic=zero,exports=zero,cost=zero,logistics=zero;
  const incomplete:string[]=[];
  for(const o of orders){
@@ -37,9 +45,9 @@ export class ReportsService {
  }
  if(o.direction==='EXPORT') logistics=logistics.plus(o.logistics.reduce((s,l)=>s.plus(l.amountVnd),zero));
  }
- const revenue=domestic.plus(exports), operating=(expenses._sum.netAmount??zero).plus(expenses._sum.nonDeductibleVat??zero);
+ const revenue=domestic.plus(exports), manualOperating=(expenses._sum.netAmount??zero).plus(expenses._sum.nonDeductibleVat??zero),operating=manualOperating.plus(payrollExpense);
  const beforeTax=incomplete.length?null:revenue.minus(cost).minus(logistics).minus(operating);
- return {month,domestic,exports,revenue,cost,gross:incomplete.length?null:revenue.minus(cost),logistics,operating,incomeTax:tax?.amount??null,beforeTax,afterTax:beforeTax!==null&&tax?beforeTax.minus(tax.amount):null,margin:beforeTax!==null&&revenue.gt(0)?beforeTax.div(revenue):null,incomplete};
+ return {month,domestic,exports,revenue,cost,gross:incomplete.length?null:revenue.minus(cost),logistics,operating,manualOperating,payrollExpense,payrollNet,payrollCommission,payrollIncluded,payrollDepartments,incomeTax:tax?.amount??null,beforeTax,afterTax:beforeTax!==null&&tax?beforeTax.minus(tax.amount):null,margin:beforeTax!==null&&revenue.gt(0)?beforeTax.div(revenue):null,incomplete};
  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
  async saveTax(token:string,month:string,input:Record<string,unknown>){
