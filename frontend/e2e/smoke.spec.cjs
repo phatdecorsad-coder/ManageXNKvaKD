@@ -2,7 +2,7 @@ const {test,expect}=require('@playwright/test');
 test('admin desktop navigation, catalog creation and export',async({page})=>{
  await page.goto('http://127.0.0.1:3000');
  await page.getByLabel('Email').fill('browser-ci@example.invalid');
- await page.getByLabel('Mật khẩu').fill('Browser-CI-password-123');
+ await page.getByLabel('Mật khẩu',{exact:true}).fill('Browser-CI-password-123');
  await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Tổng quan kinh doanh'})).toBeVisible();
  const nav=page.getByRole('complementary',{name:'Điều hướng chính'});
@@ -27,7 +27,7 @@ test('mobile navigation',async({page})=>{
  await page.setViewportSize({width:390,height:844});
  await page.goto('http://127.0.0.1:3000');
  await page.getByLabel('Email').fill('browser-ci@example.invalid');
- await page.getByLabel('Mật khẩu').fill('Browser-CI-password-123');
+ await page.getByLabel('Mật khẩu',{exact:true}).fill('Browser-CI-password-123');
  await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Tổng quan kinh doanh'})).toBeVisible();
  await page.getByRole('button',{name:'Menu',exact:true}).click();
