@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import {deliverOfficeEmail} from './office-email';
 import {officeMaintenance} from './office-maintenance';
 import { ApiController, database } from './api';
 import { Controller, Get, Module, Injectable, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
@@ -10,7 +11,7 @@ import { PrismaClient } from '@prisma/client';
 class Database extends PrismaClient implements OnModuleDestroy {
   private timer?:ReturnType<typeof setInterval>;
   private running?:Promise<void>;
-  onModuleInit(){if(process.env.OFFICE_MAINTENANCE_ENABLED!=='true')return;const tick=()=>{if(this.running)return;this.running=officeMaintenance(this).then(()=>{}).catch(()=>{console.error('Office maintenance failed; retry on next tick')}).finally(()=>{this.running=undefined})};tick();this.timer=setInterval(tick,60000);this.timer.unref();}
+  onModuleInit(){if(process.env.OFFICE_MAINTENANCE_ENABLED!=='true')return;const tick=()=>{if(this.running)return;this.running=officeMaintenance(this).then(()=>deliverOfficeEmail(this)).catch(()=>{console.error('Office maintenance failed; retry on next tick')}).finally(()=>{this.running=undefined})};tick();this.timer=setInterval(tick,60000);this.timer.unref();}
   async onModuleDestroy() { if(this.timer)clearInterval(this.timer);await this.running;await this.$disconnect(); await database.$disconnect(); }
 }
 @Controller('health')
