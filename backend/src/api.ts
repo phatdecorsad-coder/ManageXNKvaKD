@@ -174,6 +174,7 @@ export class ApiController {
  @Get('reports/dashboard') async dashboard(@Headers('authorization') h:string,@Query('month') m:string){return reports.dashboard(await checkedToken(h),m);}
  @Get('reports/annual') async annual(@Headers('authorization') h:string,@Query('year') y:string){return reports.annual(await checkedToken(h),y);}
  @Put('reports/income-tax/:month') async incomeTax(@Headers('authorization') h:string,@Param('month') m:string,@Body() b:Record<string,unknown>){return reports.saveTax(await checkedToken(h),m,b);}
+ @Get('reports/payroll-reconciliation') async payrollReconciliation(@Headers('authorization') h:string,@Query('month') m:string){return reports.payrollReconciliation(await checkedToken(h),m);}
  @Get('reports/payroll-policy') async payrollPolicy(@Headers('authorization') h:string){return reports.payrollPolicy(await checkedToken(h));}
  @Put('reports/payroll-policy') async savePayrollPolicy(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return reports.savePayrollPolicy(await checkedToken(h),b);}
  @Get('reports/monthly') async monthly(@Headers('authorization') h:string,@Query('month') m:string){return reports.monthly(await checkedToken(h),m);}
