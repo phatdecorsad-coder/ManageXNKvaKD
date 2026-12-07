@@ -24,6 +24,8 @@ async function checkedModule(h:string|undefined,module:string){const t=await che
 async function checkedToken(h:string|undefined){const t=token(h),claims=sessionClaims(t);if(!claims)throw new UnauthorizedException();const u=await database.user.findUnique({where:{id:claims.id},select:{active:true,sessionVersion:true}});if(!u?.active||u.sessionVersion!==claims.version)throw new UnauthorizedException();return t;}
 @Controller()
 export class ApiController {
+ @Get('office/module-restrictions') async ownModuleRestrictions(@Headers('authorization') h:string){const t=await checkedToken(h);return system.moduleRestrictions(t,sessionClaims(t)!.id);}
+
  @Post('users/:id/revoke-sessions') async revokeSessions(@Headers('authorization') h:string,@Param('id') id:string){return system.revokeSessions(await checkedToken(h),id);}
  @Get('users/:id/module-restrictions') async moduleRestrictions(@Headers('authorization') h:string,@Param('id') id:string){return system.moduleRestrictions(await checkedToken(h),id);}
  @Put('users/:id/module-restrictions') async saveModuleRestrictions(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return system.saveModuleRestrictions(await checkedToken(h),id,b);}
