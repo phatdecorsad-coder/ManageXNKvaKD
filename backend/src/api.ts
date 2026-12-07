@@ -23,6 +23,9 @@ function limit(key:string,max:number){const now=Date.now();for(const [k,v] of at
 async function checkedToken(h:string|undefined){const t=token(h),claims=sessionClaims(t);if(!claims)throw new UnauthorizedException();const u=await database.user.findUnique({where:{id:claims.id},select:{active:true,sessionVersion:true}});if(!u?.active||u.sessionVersion!==claims.version)throw new UnauthorizedException();return t;}
 @Controller()
 export class ApiController {
+ @Get('office/notifications') async officeNotifications(@Headers('authorization') h:string){return office.notifications(await checkedToken(h));}
+ @Post('office/notifications/read') async officeReadNotifications(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.readNotifications(await checkedToken(h),b);}
+
  @Get('office/me') async officeMe(@Headers('authorization') h:string){return office.myProfile(await checkedToken(h));}
  @Post('office/me/profile') async officeSaveProfile(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveProfile(await checkedToken(h),b);}
 
