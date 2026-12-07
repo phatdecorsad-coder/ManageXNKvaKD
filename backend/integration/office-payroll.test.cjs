@@ -2,6 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {PrismaClient}=require('@prisma/client');
 const {PeriodService,monthOf}=require('../dist/period');
+const {ReportsService}=require('../dist/reports');
 const {OfficeService}=require('../dist/office');
 const {issueSession,hashPassword}=require('../dist/auth');
 test('office payroll lifecycle on isolated CI database',async()=>{
@@ -63,6 +64,12 @@ test('office payroll lifecycle on isolated CI database',async()=>{
  assert.equal(await db.officeSalaryPayment.count({where:{reference:'CI-LINKED-002'}}),0);
  await assert.rejects(office.reverseSalaryPayment(a,p.id,{reference:'CI-LINKED-REV',note:'CI correction'}));
  const correction=await office.reverseSalaryPayment(a,p.id,{reference:'CI-LINKED-REV',note:'CI correction',confirmCashCorrection:true});
+ const reports=new ReportsService(db);
+ await assert.rejects(reports.payrollReconciliation(e,current));
+ const reconciliation=await reports.payrollReconciliation(a,current);
+ assert.equal(reconciliation.rows.find(r=>r.reference===linked.reference).status,'MATCHED');
+ assert.equal(reconciliation.rows.find(r=>r.reference===payment.reference).status,'UNLINKED');
+ assert.equal(reconciliation.rows.find(r=>r.reference==='CI-LINKED-REV').status,'MATCHED');
  const credit=await db.cashEntry.findUniqueOrThrow({where:{source_sourceId:{source:'SALARY',sourceId:correction.id}}});
  assert.equal(String(credit.amount),'100000');
  assert.equal(String((await office.salaryBalances(a,dept.id))[0].remaining),'240000');
