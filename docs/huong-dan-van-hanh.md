@@ -27,10 +27,10 @@ Admin đăng nhập, cập nhật thông tin công ty, tạo tài khoản riêng
 Tạo khách hàng, tạo đơn theo loại giao dịch, ghi chi phí logistics xuất khẩu nếu có, xuất kho theo từng dòng, hoàn tất khi giao đủ, ghi nhận thanh toán. Đơn nội địa dùng VND. Không xuất vượt tồn. Giá vốn xuất theo bình quân tại thời điểm ghi phiếu. Không ghi chi phí logistics hai lần vào chi phí vận hành.
 
 ## 5. Kho
-Tạo kho bằng Admin. Phiếu kho cần mã tham chiếu duy nhất. Nhập đầu kỳ là phiếu độc lập của Admin, có giá vốn xác nhận. Kiểm tra SKU, kho, số lượng trước khi lưu. Đối chiếu sổ kho với kiểm kê. Không sửa số liệu bằng cách tạo phiếu giả; yêu cầu quy trình điều chỉnh được phê duyệt. Chuyển kho và đảo phiếu chưa hoàn thiện.
+Tạo kho bằng Admin. Phiếu kho cần mã tham chiếu duy nhất. Nhập đầu kỳ là phiếu độc lập của Admin, có giá vốn xác nhận. Kiểm tra SKU, kho, số lượng trước khi lưu. Đối chiếu sổ kho với kiểm kê. Không sửa số liệu bằng cách tạo phiếu giả; yêu cầu quy trình điều chỉnh được phê duyệt. Mã nguồn đã hỗ trợ chuyển kho và điều chỉnh kiểm kê có kiểm soát; không tự đảo phiếu bằng giao dịch giả.
 
 ## 6. Tài chính
-Công nợ hiển thị đơn hoàn tất, số phải thanh toán, đã thanh toán, còn lại, hạn thanh toán. Ghi từng khoản với mã duy nhất. Báo cáo hiện chưa bao gồm đầy đủ VAT đầu ra, chênh lệch tỷ giá, ứng trước và công nợ đầu kỳ.
+Công nợ hiển thị đơn hoàn tất, số phải thanh toán, đã thanh toán, còn lại, hạn thanh toán. Ghi từng khoản với mã duy nhất. Mã nguồn đã hỗ trợ công nợ đầu kỳ và sổ quỹ; VAT đầu ra, chênh lệch tỷ giá và ứng trước chưa được xử lý đầy đủ.
 Chi phí vận hành: mặt bằng, điện nước, nhân sự, marketing, internet, phần mềm, văn phòng, bảo hành, khấu hao, tài chính và khác. Nhập chi phí chưa VAT và VAT không khấu trừ; số đã trả không phải là báo cáo dòng tiền theo ngày.
 Lợi nhuận trước thuế = doanh thu thuần - giá vốn - logistics xuất khẩu - chi phí vận hành. Lợi nhuận sau thuế = trước thuế - thuế TNDN đã ghi. Thiếu thuế thì không kết luận lợi nhuận sau thuế. Đây là báo cáo quản trị, không thay thế báo cáo thuế hoặc sổ kế toán pháp định.
 Xuất báo cáo lợi nhuận CSV/XLSX hoặc in lưu PDF; kiểm tra kỳ báo cáo trước khi gửi.
@@ -48,5 +48,29 @@ PostgreSQL Railway: quản trị trong tài khoản Railway của công ty.
 Triển khai backend bằng npm run db:migrate trước npm start. Kiểm tra CI, log migration, health và đăng nhập sau deploy. Không đưa bí mật hoặc dữ liệu khách hàng vào repository công khai.
 Backup Railway cần xác nhận gói dịch vụ và chi phí. Không phục hồi đè production để thử nghiệm.
 
-## 10. Giới hạn hiện tại
-Chưa xác nhận nhập 583 SKU vào production; chưa nghiệm thu đầu cuối, sao lưu phục hồi, 2FA, khôi phục mật khẩu, tải chứng từ thực tế, xuất báo cáo mọi phân hệ, khóa kỳ kế toán. Không coi build thành công là nghiệm thu nghiệp vụ.
+## 10. Quản lý văn phòng (mã nguồn ứng viên phát hành)
+
+### Admin
+Tạo phòng ban, địa điểm, thành viên và mã nhân viên; duyệt thành viên, gán quản lý và đơn giá. Cấp quyền từng module. Duyệt đăng ký tài khoản; khi đặt lại mật khẩu tạm thời, yêu cầu người dùng đổi mật khẩu trước khi sử dụng. Thu hồi phiên khi cần.
+
+### Quản lý phòng ban
+Thiết lập hạn mức đăng ký theo địa điểm/ngày, kiểm tra lịch, đóng lịch và duyệt công trong phạm vi phòng ban. Kiểm tra lý do đi muộn, công bổ sung và lịch sử sửa. Không xem hoa hồng nội bộ. Không chia sẻ ảnh chấm công hoặc dữ liệu ngân hàng ra ngoài.
+
+### Nhân viên
+Đăng ký lịch tương lai còn hạn mức; không đăng ký ca trùng. Khi vào/ra ca, cấp quyền GPS và ảnh, kiểm tra kết quả lưu. Giờ thực tế do máy chủ ghi nhận. Nếu có sai sót, xin cấp quyền chỉnh sửa hoặc đề nghị quản lý bổ sung công. Cập nhật kế hoạch ngày, nhiệm vụ, thông tin ngân hàng cá nhân; đối chiếu bảng lương của mình.
+
+## 11. Chấm công và tiền lương
+- Giờ vào: phút 00–10 về 00, 11–39 về 30, 40–59 lên giờ tiếp theo. Giờ ra: 00–15 về 00, 16–45 về 30, 46–59 lên giờ tiếp theo. Trừ nghỉ, không âm, làm tròn tổng công về 30 phút gần nhất.
+- Công giao tháng: Admin xem đề xuất phân bổ theo tỷ lệ thời lượng đã làm tròn, xác nhận tổng phút và lý do. Ca chưa xác nhận hoặc xác nhận không còn hợp lệ chặn chốt kỳ. Ca bằng 0 phút có thể cần xác nhận. Không chỉnh sửa công ảnh hưởng kỳ đã chốt.
+- Admin thiết lập đơn giá, hoa hồng, cộng/trừ; kiểm tra công chờ duyệt và số tiền trước khi chốt tháng đã kết thúc. Ví dụ 8 giờ, đơn giá 32.000, hoa hồng 2.000/giờ: tổng 256.000, nhân viên 240.000, hoa hồng 16.000, chưa tính điều chỉnh.
+- Ghi nhận thanh toán sau khi thực sự chuyển tiền. VietQR chỉ hỗ trợ nhập thông tin, không xác minh chủ tài khoản hoặc chuyển tiền. Kiểm tra ngân hàng, số tài khoản, người nhận, số tiền. Dùng mã tham chiếu duy nhất; khi lỗi kiểm tra lịch sử trước khi thử lại. Đảo ghi nhận không đồng nghĩa hoàn tiền ngân hàng.
+- Liên kết sổ quỹ nếu chưa hạch toán riêng. Đối chiếu thanh toán và sổ quỹ. Chỉ bật chính sách đưa lương vào chi phí quản trị sau khi kế toán rà soát tránh ghi trùng; công thức hiện tại không thay thế kế toán pháp định.
+
+## 12. Công việc và tài liệu
+Quản lý tạo nhóm, giao việc, kiểm tra tiến độ; nhân viên cập nhật nhiệm vụ, bình luận và kế hoạch ngày. Tải mẫu DOCX/XLSX có dấu chấm tô vàng, kiểm tra trường nhận diện, đặt tên và nhập dữ liệu. Tải bản tạo mới, mở bằng Office để kiểm tra định dạng và nội dung trước khi phát hành. Không coi mọi mẫu đều tương thích; không có chuyển PDF trực tiếp cho mẫu.
+
+## 13. Sao lưu, triển khai và xử lý sự cố
+Thực hiện theo production-readiness.md và release-candidate.md. Xác nhận backup và thử phục hồi vào database độc lập trước migration. Không dùng dữ liệu thật trong CI. Kiểm tra phiên bản Backend/Frontend, health, đăng nhập và phân quyền sau deploy. Nếu lỗi, dừng ghi dữ liệu khi cần, ghi nhận thời gian/mã tham chiếu và báo Admin; không tự xóa dữ liệu hoặc chạy lại migration tùy tiện. Không ghi bí mật vào log hoặc GitHub. Tác vụ dọn ảnh và email cần cấu hình, môi trường chạy ổn định và nghiệm thu riêng.
+
+## 14. Giới hạn và trạng thái phát hành
+Đây là hướng dẫn cho mã nguồn ứng viên, không khẳng định các chức năng mới đã có trên production. Chưa xác nhận nhập 583 SKU vào production, backup/restore, nghiệm thu đầu cuối, gửi email thật, VietQR trên ứng dụng ngân hàng và bản vá mới nhất. Các chức năng còn thiếu gồm 2FA, quy trình điều chỉnh lương sau chốt, ứng trước trước chốt, thay thế ảnh có phê duyệt, PDF mẫu trực tiếp và các yêu cầu kế toán pháp định. Kiểm tra CI của đúng commit trước khi triển khai. Không coi build thành công là nghiệm thu nghiệp vụ.
