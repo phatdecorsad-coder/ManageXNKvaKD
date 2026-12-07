@@ -15,7 +15,9 @@
     "@nestjs/platform-express": "^11.0.0",
     "@prisma/client": "^6.0.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "jszip": "^3.10.1",
+    "@xmldom/xmldom": "^0.9.10"
   },
   "devDependencies": {
     "prisma": "^6.0.0",
