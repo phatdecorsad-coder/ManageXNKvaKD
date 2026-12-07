@@ -264,6 +264,7 @@ model OfficeDepartment {
  active Boolean @default(true)
  members OfficeMembership[]
  locations OfficeLocation[]
+ closures OfficeScheduleClosure[]
 }
 model OfficeMembership {
  id String @id @default(uuid())
@@ -291,6 +292,7 @@ model OfficeLocation {
  mapsUrl String?
  active Boolean @default(true)
  shifts OfficeShift[]
+ quotas OfficeQuota[]
  @@unique([departmentId,code])
 }
 model OfficeShift {
@@ -301,7 +303,24 @@ model OfficeShift {
  location OfficeLocation @relation(fields:[locationId],references:[id])
  startsAt DateTime
  endsAt DateTime
+ breakMinutes Int @default(0)
+ note String @default("")
  createdAt DateTime @default(now())
  @@index([membershipId,startsAt])
  @@index([locationId,startsAt])
+}
+
+model OfficeQuota {
+ locationId String
+ location OfficeLocation @relation(fields:[locationId],references:[id])
+ day String
+ capacity Int
+ @@id([locationId,day])
+}
+model OfficeScheduleClosure {
+ departmentId String
+ department OfficeDepartment @relation(fields:[departmentId],references:[id])
+ day String
+ closed Boolean @default(true)
+ @@id([departmentId,day])
 }
