@@ -284,6 +284,7 @@ model OfficeMembership {
  payslips OfficePayslip[]
  teamMemberships OfficeTeamMember[]
  assignedTasks OfficeTask[]
+ taskCollaborations OfficeTaskCollaborator[]
  @@unique([userId,departmentId])
  @@unique([departmentId,employeeCode])
 }
@@ -432,5 +433,32 @@ model OfficeTask {
  priority String
  status String @default("TODO")
  createdAt DateTime @default(now())
+ collaborators OfficeTaskCollaborator[]
+ checklist OfficeTaskItem[]
+ comments OfficeTaskComment[]
  @@index([teamId,status,dueAt])
+}
+
+model OfficeTaskCollaborator {
+ taskId String
+ task OfficeTask @relation(fields:[taskId],references:[id])
+ membershipId String
+ membership OfficeMembership @relation(fields:[membershipId],references:[id])
+ @@id([taskId,membershipId])
+}
+model OfficeTaskItem {
+ id String @id @default(uuid())
+ taskId String
+ task OfficeTask @relation(fields:[taskId],references:[id])
+ title String
+ done Boolean @default(false)
+}
+model OfficeTaskComment {
+ id String @id @default(uuid())
+ taskId String
+ task OfficeTask @relation(fields:[taskId],references:[id])
+ authorId String
+ body String
+ createdAt DateTime @default(now())
+ @@index([taskId,createdAt])
 }
