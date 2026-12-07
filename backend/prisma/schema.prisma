@@ -285,6 +285,7 @@ model OfficeMembership {
  teamMemberships OfficeTeamMember[]
  assignedTasks OfficeTask[]
  taskCollaborations OfficeTaskCollaborator[]
+ dailyPlans OfficeDailyPlan[]
  @@unique([userId,departmentId])
  @@unique([departmentId,employeeCode])
 }
@@ -435,6 +436,7 @@ model OfficeTask {
  createdAt DateTime @default(now())
  collaborators OfficeTaskCollaborator[]
  checklist OfficeTaskItem[]
+ dailyPlans OfficeDailyPlan[]
  comments OfficeTaskComment[]
  @@index([teamId,status,dueAt])
 }
@@ -461,4 +463,21 @@ model OfficeTaskComment {
  body String
  createdAt DateTime @default(now())
  @@index([taskId,createdAt])
+}
+
+model OfficeDailyPlan {
+ id String @id @default(uuid())
+ membershipId String
+ membership OfficeMembership @relation(fields:[membershipId],references:[id])
+ taskId String?
+ task OfficeTask? @relation(fields:[taskId],references:[id])
+ day String
+ title String
+ notes String @default("")
+ result String @default("")
+ status String @default("TODO")
+ dueAt DateTime?
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ @@index([membershipId,day])
 }
