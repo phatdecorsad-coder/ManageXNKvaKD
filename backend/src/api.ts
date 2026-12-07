@@ -1,6 +1,6 @@
 import {OfficeService} from './office';
 import {PeriodService} from './period';
-import { Controller, Get, Post, Put, Body, Param, Query, Headers, UnauthorizedException, BadRequestException, HttpException, Ip } from '@nestjs/common';
+import { Controller, Get, Post, Put, Body, Param, Query, Headers, ForbiddenException, UnauthorizedException, BadRequestException, HttpException, Ip } from '@nestjs/common';
 import { PrismaClient, Direction } from '@prisma/client';
 import { issueSession, verifyPassword, sessionClaims } from './auth';
 import { CatalogService } from './catalog';
