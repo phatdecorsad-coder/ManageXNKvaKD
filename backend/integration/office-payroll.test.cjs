@@ -1,6 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {PrismaClient}=require('@prisma/client');
+const {PeriodService,monthOf}=require('../dist/period');
 const {OfficeService}=require('../dist/office');
 const {issueSession,hashPassword}=require('../dist/auth');
 test('office payroll lifecycle on isolated CI database',async()=>{
@@ -29,6 +30,10 @@ test('office payroll lifecycle on isolated CI database',async()=>{
  [row]=await office.payrollPreview(a,dept.id,month);
  assert.equal(row.minutes,480);assert.equal(String(row.gross),'256000');assert.equal(String(row.commission),'16000');assert.equal(String(row.net),'240000');
  const [self]=await office.payrollPreview(e,dept.id,month);assert.equal(Object.hasOwn(self,'gross'),false);assert.equal(Object.hasOwn(self,'commission'),false);
+ const periods=new PeriodService(db);
+ await periods.set(a,month,{locked:true,reason:'CI lock'});
+ await assert.rejects(office.finalizePayroll(a,dept.id,{month}),/Kỳ kế toán đã khóa/);
+ await periods.set(a,month,{locked:false,reason:'CI unlock'});
  const period=await office.finalizePayroll(a,dept.id,{month});
  assert.equal((await office.finalizePayroll(a,dept.id,{month})).id,period.id);
  await assert.rejects(office.supplementAttendance(a,{...input,actualIn:month+'-06T08:00:00+07:00',actualOut:month+'-06T17:00:00+07:00'}));
@@ -42,6 +47,24 @@ test('office payroll lifecycle on isolated CI database',async()=>{
  const reversal={reference:'CI-REV-001',note:'CI reversal'};
  const reversed=await office.reverseSalaryPayment(a,paid.id,reversal);
  assert.equal((await office.reverseSalaryPayment(a,paid.id,reversal)).id,reversed.id);
+ assert.equal(String((await office.salaryBalances(a,dept.id))[0].remaining),'240000');
+ const account=await db.cashAccount.create({data:{code:'CI-SALARY-CASH',name:'CI salary cash',kind:'CASH',openedAt:new Date(Date.now()-86400000),opening:'150000'}});
+ const linked={...payment,reference:'CI-LINKED-001',accountId:account.id};
+ const current=monthOf(new Date());
+ await periods.set(a,current,{locked:true,reason:'CI lock payment'});
+ await assert.rejects(office.salaryPayment(a,linked),/Kỳ kế toán đã khóa/);
+ await periods.set(a,current,{locked:false,reason:'CI unlock payment'});
+ assert.equal(await db.officeSalaryPayment.count({where:{reference:linked.reference}}),0);
+ const p=await office.salaryPayment(a,linked);
+ assert.equal((await office.salaryPayment(a,linked)).id,p.id);
+ const entry=await db.cashEntry.findUniqueOrThrow({where:{source_sourceId:{source:'SALARY',sourceId:p.id}}});
+ assert.equal(String(entry.amount),'-100000');
+ await assert.rejects(office.salaryPayment(a,{...linked,reference:'CI-LINKED-002'}));
+ assert.equal(await db.officeSalaryPayment.count({where:{reference:'CI-LINKED-002'}}),0);
+ await assert.rejects(office.reverseSalaryPayment(a,p.id,{reference:'CI-LINKED-REV',note:'CI correction'}));
+ const correction=await office.reverseSalaryPayment(a,p.id,{reference:'CI-LINKED-REV',note:'CI correction',confirmCashCorrection:true});
+ const credit=await db.cashEntry.findUniqueOrThrow({where:{source_sourceId:{source:'SALARY',sourceId:correction.id}}});
+ assert.equal(String(credit.amount),'100000');
  assert.equal(String((await office.salaryBalances(a,dept.id))[0].remaining),'240000');
  }finally{await db.$disconnect()}
 });
