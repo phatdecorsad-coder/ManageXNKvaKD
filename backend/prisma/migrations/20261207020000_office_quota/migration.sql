@@ -1,0 +1,3 @@
+ALTER TABLE "OfficeShift" ADD COLUMN "breakMinutes" INTEGER NOT NULL DEFAULT 0 CHECK ("breakMinutes">=0), ADD COLUMN "note" TEXT NOT NULL DEFAULT '';
+CREATE TABLE "OfficeQuota" ("locationId" TEXT NOT NULL REFERENCES "OfficeLocation"("id") ON DELETE RESTRICT ON UPDATE CASCADE,"day" TEXT NOT NULL,"capacity" INTEGER NOT NULL CHECK ("capacity">=0),PRIMARY KEY ("locationId","day"));
+CREATE TABLE "OfficeScheduleClosure" ("departmentId" TEXT NOT NULL REFERENCES "OfficeDepartment"("id") ON DELETE RESTRICT ON UPDATE CASCADE,"day" TEXT NOT NULL,"closed" BOOLEAN NOT NULL DEFAULT true,PRIMARY KEY ("departmentId","day"));
