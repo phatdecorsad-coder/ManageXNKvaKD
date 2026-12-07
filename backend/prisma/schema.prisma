@@ -263,6 +263,7 @@ model OfficeDepartment {
  name String
  active Boolean @default(true)
  members OfficeMembership[]
+ locations OfficeLocation[]
 }
 model OfficeMembership {
  id String @id @default(uuid())
@@ -275,6 +276,32 @@ model OfficeMembership {
  manager Boolean @default(false)
  approved Boolean @default(false)
  hourlyRate Decimal @default(0) @db.Decimal(20,2)
+ shifts OfficeShift[]
  @@unique([userId,departmentId])
  @@unique([departmentId,employeeCode])
+}
+
+model OfficeLocation {
+ id String @id @default(uuid())
+ departmentId String
+ department OfficeDepartment @relation(fields:[departmentId],references:[id])
+ code String
+ name String
+ address String
+ mapsUrl String?
+ active Boolean @default(true)
+ shifts OfficeShift[]
+ @@unique([departmentId,code])
+}
+model OfficeShift {
+ id String @id @default(uuid())
+ membershipId String
+ membership OfficeMembership @relation(fields:[membershipId],references:[id])
+ locationId String
+ location OfficeLocation @relation(fields:[locationId],references:[id])
+ startsAt DateTime
+ endsAt DateTime
+ createdAt DateTime @default(now())
+ @@index([membershipId,startsAt])
+ @@index([locationId,startsAt])
 }
