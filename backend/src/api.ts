@@ -134,6 +134,7 @@ export class ApiController {
  @Put('partners/:id') async updatePartner(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.savePartner(await checkedToken(h),b,id);}
  @Get('orders') async orders(@Headers('authorization') h:string,@Query('direction') d:Direction,@Query('page') p='1'){return trade.listOrders(await checkedToken(h),d,Number(p));}
  @Post('orders') async createOrder(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return trade.createDraft(await checkedToken(h),b);}
+ @Put('orders/:id') async updateDraftOrder(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.updateDraft(await checkedToken(h),id,b);}
  @Get('warehouse-orders') async warehouseOrders(@Headers('authorization') h:string,@Query('direction') d:string,@Query('page') p='1'){return inventory.orders(await checkedToken(h),d,Number(p));}
  @Get('warehouses') async warehouses(@Headers('authorization') h:string){return inventory.warehouses(await checkedToken(h));}
  @Post('warehouses/import') async importWarehouses(@Headers('authorization') h:string,@Body() b:unknown){return inventory.importWarehouses(await checkedToken(h),b);}

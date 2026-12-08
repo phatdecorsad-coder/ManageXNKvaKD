@@ -74,6 +74,44 @@ export class TradeService {
  await tx.audit.create({data:{userId:u.id,action:'COMPLETE_ORDER',entity:'TradeOrder',entityId:id}});return result;
  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
+ async updateDraft(token:string,id:string,input:Record<string,unknown>) {
+ const u=await auth(this.db,token,'trade','write');
+ const direction=input.direction as Direction;
+ this.checkDirection(u.role,direction);
+ const currency=str(input.currency,3).toUpperCase();
+ if(!/^[A-Z]{3}$/.test(currency)) throw new BadRequestException('Invalid currency');
+ const exchangeRate=decimal(input.exchangeRate,6,true);
+ if((currency==='VND'&&!exchangeRate.eq(1))||(direction==='DOMESTIC'&&currency!=='VND')) throw new BadRequestException('Invalid currency/rate');
+ if(!Array.isArray(input.lines)||input.lines.length<1||input.lines.length>500) throw new BadRequestException('Invalid order lines');
+ const lines=input.lines.map((l:Record<string,unknown>)=>{
+  if(!l||typeof l!=='object'||Array.isArray(l)) throw new BadRequestException('Invalid line');
+  const quantity=decimal(l.quantity,4,true),unitPrice=decimal(l.unitPrice,4),discountVnd=decimal(l.discountVnd??0,2);
+  if(discountVnd.gt(quantity.mul(unitPrice).mul(exchangeRate))) throw new BadRequestException('Discount exceeds merchandise');
+  return {productId:str(l.productId),quantity,unitPrice,discountVnd};
+ });
+ const incoterm=opt(input.incoterm,3);
+ if(incoterm&&!['EXW','FCA','CPT','CIP','DAP','DPU','DDP','FAS','FOB','CFR','CIF'].includes(incoterm)) throw new BadRequestException('Invalid Incoterm');
+ const partnerId=str(input.partnerId);
+ const code=str(input.code,100);
+ return this.db.$transaction(async tx=>{
+  const order=await tx.tradeOrder.findUnique({where:{id},include:{lines:{include:{movements:true,tax:true}}}});
+  if(!order||order.status!=='DRAFT') throw new BadRequestException('Chỉ được sửa đơn đang ở trạng thái nháp');
+  this.checkDirection(u.role,order.direction);
+  if(order.direction!==direction) throw new BadRequestException('Không được thay đổi loại đơn');
+  if(order.lines.some(l=>l.movements.length>0||l.tax)) throw new BadRequestException('Đơn đã phát sinh nghiệp vụ kho hoặc thuế, không thể thay đổi dòng hàng');
+  const [logistics,shipments,payments,documents]=await Promise.all([
+   tx.logistics.count({where:{orderId:id}}),tx.shipment.count({where:{orderId:id}}),
+   tx.payment.count({where:{orderId:id}}),tx.document.count({where:{orderId:id}})
+  ]);
+  if(logistics||shipments||payments||documents) throw new BadRequestException('Đơn đã phát sinh nghiệp vụ liên quan, không thể sửa');
+  const partner=await tx.partner.findUnique({where:{id:partnerId}});
+  if(!partner||(direction==='IMPORT'?!partner.supplier:!partner.customer)) throw new BadRequestException('Invalid partner');
+  await tx.orderLine.deleteMany({where:{orderId:id}});
+  const result=await tx.tradeOrder.update({where:{id},data:{code,partnerId,currency,exchangeRate,incoterm,dueAt:date(input.dueAt),lines:{create:lines}},include:{lines:true}});
+  await tx.audit.create({data:{userId:u.id,action:'UPDATE_DRAFT',entity:'TradeOrder',entityId:id}});
+  return result;
+ },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
  async createDraft(token:string,input:Record<string,unknown>) {
  const u=await auth(this.db,token,'trade','write');
  const direction=input.direction as Direction;
