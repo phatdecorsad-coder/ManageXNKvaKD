@@ -166,12 +166,15 @@ export class ApiController {
  @Get('expenses/total') async expenseTotal(@Headers('authorization') h:string,@Query('from') f:string,@Query('to') t:string){return accounting.expenseTotal(await checkedToken(h),f,t);}
  @Get('costing/:id') async costing(@Headers('authorization') h:string,@Param('id') id:string){return logistics.costing(await checkedToken(h),id);}
  @Get('logistics/:id') async listLogistics(@Headers('authorization') h:string,@Param('id') id:string){return logistics.list(await checkedToken(h),id);}
+ @Delete('logistics/:id') async deleteLogistics(@Headers('authorization') h:string,@Param('id') id:string){return logistics.deleteExpense(await checkedToken(h),id);}
+ @Delete('import-tax/:lineId') async deleteImportTax(@Headers('authorization') h:string,@Param('lineId') id:string){return logistics.deleteTax(await checkedToken(h),id);}
  @Put('import-tax/:id') async saveTax(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return logistics.saveTax(await checkedToken(h),id,b);}
  @Post('logistics') async addLogistics(@Headers('authorization') h:string,@Body() b:Parameters<LogisticsService['addExpense']>[1]){return logistics.addExpense(await checkedToken(h),b);}
  @Get('shipping/:orderId/documents/:id/attachment') async attachment(@Headers('authorization') h:string,@Param('orderId') o:string,@Param('id') id:string){return shipping.attachment(await checkedToken(h),o,id);}
  @Put('shipping/:orderId/documents/:id/attachment') async upload(@Headers('authorization') h:string,@Param('orderId') o:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return shipping.upload(await checkedToken(h),o,id,b);}
  @Get('shipping/:orderId') async shippingList(@Headers('authorization') h:string,@Param('orderId') o:string){return shipping.list(await checkedToken(h),o);}
  @Post('shipping/:orderId/:kind') async shippingCreate(@Headers('authorization') h:string,@Param('orderId') o:string,@Param('kind') k:string,@Body() b:Record<string,unknown>){return shipping.save(await checkedToken(h),o,k,b);}
+ @Delete('shipping/:orderId/:kind/:id') async shippingDelete(@Headers('authorization') h:string,@Param('orderId') o:string,@Param('kind') k:string,@Param('id') id:string){return shipping.remove(await checkedToken(h),o,k,id);}
  @Put('shipping/:orderId/:kind/:id') async shippingUpdate(@Headers('authorization') h:string,@Param('orderId') o:string,@Param('kind') k:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return shipping.save(await checkedToken(h),o,k,b,id);}
  @Get('periods') async periods(@Headers('authorization') h:string){return new PeriodService(database).list(await checkedToken(h));}
  @Put('periods/:month') async setPeriod(@Headers('authorization') h:string,@Param('month') m:string,@Body() b:Record<string,unknown>){return new PeriodService(database).set(await checkedToken(h),m,b);}

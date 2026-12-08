@@ -1,6 +1,6 @@
 import {periodGuard,monthOf} from './period';
 import { PrismaClient, Prisma } from '@prisma/client';
-import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { readSession } from './auth';
 import { allowed } from './access';
 import { merchandise, allocate, importTax, landedCost } from './finance';
@@ -30,6 +30,42 @@ export class LogisticsService {
  async list(token:string,orderId:string) {
  await this.auth(token,'read');
  return this.db.logistics.findMany({where:{orderId},orderBy:{date:'desc'}});
+ }
+ private async assertCostEditable(tx:Prisma.TransactionClient,orderId:string,status:string) {
+  if(!['DRAFT','TRANSIT'].includes(status)) {
+   throw new ConflictException('Chỉ được xóa dữ liệu chi phí của đơn nháp hoặc đang vận chuyển.');
+  }
+  const posted=await tx.orderLine.findFirst({
+   where:{orderId,OR:[{movements:{some:{}}},{lockedUnitCost:{not:null}}]},
+   select:{id:true},
+  });
+  if(posted) throw new ConflictException('Giá vốn đã khóa vì đơn có nghiệp vụ kho hoặc giá vốn đã chốt.');
+ }
+ async deleteExpense(token:string,id:string) {
+  const user=await this.auth(token,'write');
+  return this.db.$transaction(async tx=>{
+   const fee=await tx.logistics.findUnique({where:{id},include:{order:{select:{status:true,direction:true}}}});
+   if(!fee||fee.order.direction==='DOMESTIC') throw new NotFoundException('Không tìm thấy chi phí logistics.');
+   await periodGuard(tx,monthOf(fee.date));
+   await this.assertCostEditable(tx,fee.orderId,fee.order.status);
+   await tx.logistics.delete({where:{id}});
+   await tx.audit.create({data:{userId:user.id,action:'DELETE_LOGISTICS',entity:'Logistics',entityId:id}});
+   return {id};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
+ async deleteTax(token:string,lineId:string) {
+  const user=await this.auth(token,'write');
+  return this.db.$transaction(async tx=>{
+   const tax=await tx.importTax.findUnique({where:{lineId},include:{line:{
+    select:{orderId:true,order:{select:{direction:true,status:true}}},
+   }}});
+   if(!tax||tax.line.order.direction!=='IMPORT') throw new NotFoundException('Không tìm thấy thuế nhập khẩu của dòng hàng.');
+   await periodGuard(tx,monthOf(new Date()));
+   await this.assertCostEditable(tx,tax.line.orderId,tax.line.order.status);
+   await tx.importTax.delete({where:{lineId}});
+   await tx.audit.create({data:{userId:user.id,action:'DELETE_TAX',entity:'ImportTax',entityId:tax.id}});
+   return {id:tax.id};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
  async saveTax(token:string,lineId:string,input:Record<string,unknown>) {
  const u=await this.auth(token,'write');

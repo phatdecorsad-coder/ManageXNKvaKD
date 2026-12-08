@@ -93,7 +93,7 @@ test('order tax and charges appear in the order, quote and Excel', async ({page,
  expect(rows).toContainEqual(expect.arrayContaining(['BROWSER-TAX','Thuế đơn hàng (10%)','100','Thuế trên hóa đơn']));
 });
 
-test('admin confirms deletion of an export draft',async({page,request})=>{
+test('admin removes a logistics fee before deleting an export draft',async({page,request})=>{
  const api='http://127.0.0.1:3001/api/';
  const email='browser-ci@example.invalid',password='Browser-CI-password-123';
  const auth=await request.post(api+'auth/login',{data:{email,password}});
@@ -106,12 +106,20 @@ test('admin confirms deletion of an export draft',async({page,request})=>{
  }
  const product=await create('products',{sku:'BROWSER-DELETE',name:'Sản phẩm kiểm thử xóa đơn'});
  const partner=await create('partners',{code:'BROWSER-DELETE',name:'Khách kiểm thử xóa đơn',customer:true});
- await create('orders',{code:'BROWSER-DELETE',direction:'EXPORT',partnerId:partner.id,currency:'VND',exchangeRate:'1',
+ const order=await create('orders',{code:'BROWSER-DELETE',direction:'EXPORT',partnerId:partner.id,currency:'VND',exchangeRate:'1',
   lines:[{productId:product.id,quantity:'2',unitPrice:'500'}]});
+ await create('logistics',{orderId:order.id,date:new Date().toISOString(),description:'Phí thử nghiệm',amountVnd:'500'});
  await page.goto('http://127.0.0.1:3000');
  await page.getByLabel('Email').fill(email);
  await page.getByLabel('Mật khẩu',{exact:true}).fill(password);
  await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+ await page.getByRole('button',{name:'Logistics',exact:true}).click();
+ await page.getByLabel('Loại đơn').selectOption('EXPORT');
+ await page.getByLabel('Đơn hàng').selectOption(order.id);
+ await expect(page.getByRole('cell',{name:'Phí thử nghiệm'})).toBeVisible();
+ page.once('dialog',dialog=>dialog.accept());
+ await page.getByRole('button',{name:'Xóa chi phí',exact:true}).click();
+ await expect(page.getByRole('cell',{name:'Phí thử nghiệm'})).toHaveCount(0);
  await page.getByRole('button',{name:'Xuất khẩu',exact:true}).click();
  const actions=page.getByLabel('Thao tác với đơn BROWSER-DELETE');
  await actions.click();

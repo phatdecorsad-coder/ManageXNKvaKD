@@ -98,7 +98,6 @@ export class TradeService {
  }
  async deleteDraft(token:string,id:string) {
   const user=await auth(this.db,token,'trade','write');
-  if(user.role!=='ADMIN'&&user.role!=='TRADE') throw new ForbiddenException();
   try {
    return await this.db.$transaction(async tx=>{
     const order=await tx.tradeOrder.findUnique({where:{id},select:{
@@ -106,9 +105,9 @@ export class TradeService {
      _count:{select:{logistics:true,shipments:true,payments:true,documents:true}},
     }});
     if(!order) throw new NotFoundException('Không tìm thấy đơn. Đơn có thể đã được xóa.');
-    if(order.direction!=='IMPORT'&&order.direction!=='EXPORT') throw new ForbiddenException();
+    this.checkDirection(user.role,order.direction);
     if(order.status!=='DRAFT'||order.recognizedAt) {
-     throw new ConflictException('Chỉ được xóa đơn nhập khẩu hoặc xuất khẩu đang ở trạng thái nháp.');
+     throw new ConflictException('Chỉ được xóa đơn đang ở trạng thái nháp.');
     }
     const linkedLine=await tx.orderLine.findFirst({
      where:{orderId:id,OR:[{tax:{isNot:null}},{movements:{some:{}}},{lockedUnitCost:{not:null}}]},

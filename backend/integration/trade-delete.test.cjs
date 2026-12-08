@@ -4,7 +4,7 @@ const {PrismaClient}=require('@prisma/client');
 const {issueSession}=require('../dist/auth');
 const {TradeService}=require('../dist/trade');
 
-test('only Admin and Trade can delete unused import/export drafts',async()=>{
+test('draft deletion follows the order direction and protects linked records',async()=>{
  assert.equal(process.env.ERP_TEST_DB,'1');
  assert.equal(process.env.DATABASE_URL,'postgresql://ci:ci@localhost:5432/ci');
  const db=new PrismaClient();
@@ -25,7 +25,8 @@ test('only Admin and Trade can delete unused import/export drafts',async()=>{
   const exportDraft=await draft('EXPORT','EXPORT');
   const domestic=await draft('DOMESTIC','DOMESTIC');
   for(const token of forbidden)await assert.rejects(trade.deleteDraft(token,importDraft.id),{status:403});
-  for(const token of [admin,trader])await assert.rejects(trade.deleteDraft(token,domestic.id),{status:403});
+  await assert.rejects(trade.deleteDraft(trader,domestic.id),{status:403});
+  assert.deepEqual(await trade.deleteDraft(forbidden[1],domestic.id),{id:domestic.id});
 
   const used=await draft('PAYMENT','IMPORT');
   await db.payment.create({data:{reference:'DELETE-PAYMENT',orderId:used.id,date:new Date(),amountVnd:10}});
