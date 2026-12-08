@@ -38,3 +38,5 @@
 .catalog-table .catalog-actions::before{width:100%}
 .catalog-table .catalog-actions label{width:100%}
 }
+
+.catalog-column-picker{display:flex;flex-wrap:wrap;gap:5px;margin:12px 0}.catalog-panel .catalog-column-picker button[aria-pressed=true]{background:#164a80;color:white;border-color:#164a80}.catalog-panel .catalog-column-picker button{white-space:nowrap}.catalog-purchasePrice,.catalog-salePrice,.catalog-margin{text-align:right;font-variant-numeric:tabular-nums}.catalog-margin{font-weight:600}.catalog-table .catalog-actions input[type=file]{max-width:100%}@media(max-width:760px){.catalog-scroll .product-table{min-width:0!important}.catalog-purchasePrice,.catalog-salePrice,.catalog-margin{text-align:left}}
