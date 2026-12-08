@@ -32,7 +32,7 @@ export default function Office({token,role}:{token:string;role:string}){
  </>}
  {section!=='people'&&!modal&&error&&<p role="alert">{error}</p>}
  {section==='schedule'&&current?.active&&permitted('schedule')&&<OfficeSchedule key={selected} token={token} departmentId={selected} members={members} admin={admin}/>}
- {section==='attendance'&&current?.active&&permitted('attendance')&&<OfficeAttendance key={'attendance-'+selected} token={token} departmentId={selected} members={members} onClose={()=>SS('')}/>}
+ {section==='attendance'&&current?.active&&permitted('attendance')&&<OfficeAttendance key={'attendance-'+selected} token={token} departmentId={selected} members={members} admin={admin} onClose={()=>SS('')}/>}
  {section==='bank'&&current?.active&&!memberLoading&&permitted('payroll')&&<OfficeBank key={'bank-'+selected} token={token} departmentId={selected} members={members} admin={admin}/>}
  {section==='payroll'&&current?.active&&permitted('payroll')&&<OfficePayroll key={'payroll-'+selected} token={token} departmentId={selected} admin={admin}/>}
  {section==='tasks'&&current?.active&&!memberLoading&&permitted('tasks')&&<OfficeTasks key={'tasks-'+selected} token={token} departmentId={selected} admin={admin} members={members}/>}
