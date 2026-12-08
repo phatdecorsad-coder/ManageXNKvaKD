@@ -85,6 +85,9 @@ model TradeOrder {
   dueAt DateTime?
   currency String @default("VND")
   exchangeRate Decimal @db.Decimal(20,6)
+  orderTaxRate Decimal @default(0) @db.Decimal(7,4)
+  orderTaxNote String?
+  otherCharges Json?
   incoterm String?
   status Status @default(DRAFT)
   lines OrderLine[]

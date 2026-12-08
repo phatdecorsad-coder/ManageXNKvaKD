@@ -1,3 +1,4 @@
+import { orderTotals } from './order-totals';
 import {periodGuard,monthOf} from './period';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
@@ -32,12 +33,16 @@ export class ReportsService {
  const payrollCommission=payrollDepartments.reduce((s,p)=>s.plus(p.commission),zero);
  const payrollIncluded=start!==null&&month>=start;
  const payrollExpense=payrollIncluded?payrollNet.plus(payrollCommission):zero;
- let domestic=zero,exports=zero,cost=zero,logistics=zero;
+ let domestic=zero,exports=zero,cost=zero,logistics=zero,outputTax=zero,otherChargesRevenue=zero;
  const incomplete:string[]=[];
  for(const o of orders){
- for(const l of o.lines){
- const revenue=l.quantity.mul(l.unitPrice).mul(o.exchangeRate).minus(l.discountVnd);
+ const totals=orderTotals(o);
+ const adjusted=totals.otherChargesTotal.gt(0)||o.orderTaxRate.gt(0);
+ const revenue=adjusted?totals.preTaxTotal:totals.netGoods;
  if(o.direction==='DOMESTIC') domestic=domestic.plus(revenue); else exports=exports.plus(revenue);
+ outputTax=outputTax.plus(totals.orderTaxAmount);
+ otherChargesRevenue=otherChargesRevenue.plus(totals.otherChargesTotal);
+ for(const l of o.lines){
  const movements=l.movements.filter(m=>m.quantitySigned.lt(0));
  const shipped=movements.reduce((s,m)=>s.plus(m.quantitySigned.abs()),zero);
  if(!shipped.eq(l.quantity)) incomplete.push(l.id);
@@ -47,7 +52,7 @@ export class ReportsService {
  }
  const revenue=domestic.plus(exports), manualOperating=(expenses._sum.netAmount??zero).plus(expenses._sum.nonDeductibleVat??zero),operating=manualOperating.plus(payrollExpense);
  const beforeTax=incomplete.length?null:revenue.minus(cost).minus(logistics).minus(operating);
- return {month,domestic,exports,revenue,cost,gross:incomplete.length?null:revenue.minus(cost),logistics,operating,manualOperating,payrollExpense,...(actor.role==='ADMIN'?{payrollNet,payrollCommission}:{}),payrollIncluded,payrollDepartments:payrollDepartments.map(p=>({code:p.code,name:p.name,total:p.employeePay.plus(p.commission),...(actor.role==='ADMIN'?{employeePay:p.employeePay,commission:p.commission}:{})})),incomeTax:tax?.amount??null,beforeTax,afterTax:beforeTax!==null&&tax?beforeTax.minus(tax.amount):null,margin:beforeTax!==null&&revenue.gt(0)?beforeTax.div(revenue):null,incomplete};
+ return {month,domestic,exports,revenue,outputTax,otherChargesRevenue,cost,gross:incomplete.length?null:revenue.minus(cost),logistics,operating,manualOperating,payrollExpense,...(actor.role==='ADMIN'?{payrollNet,payrollCommission}:{}),payrollIncluded,payrollDepartments:payrollDepartments.map(p=>({code:p.code,name:p.name,total:p.employeePay.plus(p.commission),...(actor.role==='ADMIN'?{employeePay:p.employeePay,commission:p.commission}:{})})),incomeTax:tax?.amount??null,beforeTax,afterTax:beforeTax!==null&&tax?beforeTax.minus(tax.amount):null,margin:beforeTax!==null&&revenue.gt(0)?beforeTax.div(revenue):null,incomplete};
  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
  async payrollReconciliation(token:string,month:string){const u=await this.auth(token);if(u.role!=='ADMIN')throw new ForbiddenException();if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))throw new BadRequestException('Invalid month');const [y,m]=month.split('-').map(Number),gte=new Date(Date.UTC(y,m-1,1)-25200000),lt=new Date(Date.UTC(y,m,1)-25200000);return this.db.$transaction(async tx=>{const payments=await tx.officeSalaryPayment.findMany({where:{date:{gte,lt}},select:{id:true,reference:true,amount:true,date:true,reversalOf:true},take:10001});const entries=await tx.cashEntry.findMany({where:{source:'SALARY',OR:[{date:{gte,lt}},{sourceId:{in:payments.map(p=>p.id)}}]},select:{id:true,sourceId:true,reference:true,amount:true,date:true,accountId:true},take:10001});if(payments.length>10000||entries.length>10000)throw new BadRequestException('Vượt giới hạn đối chiếu');const map=new Map(entries.map(e=>[e.sourceId,e]));const rows=payments.map(p=>{const e=map.get(p.id);return {reference:p.reference,date:p.date,payment:p.amount,cash:e?.amount??null,cashReference:e?.reference??null,status:!e?'UNLINKED':!p.amount.plus(e.amount).isZero()?'AMOUNT_MISMATCH':monthOf(e.date)!==month?'DATE_MISMATCH':'MATCHED'};});const ids=new Set(payments.map(p=>p.id));const unmatched=entries.filter(e=>!e.sourceId||!ids.has(e.sourceId));const outside=await tx.officeSalaryPayment.findMany({where:{id:{in:unmatched.flatMap(e=>e.sourceId?[e.sourceId]:[])}},select:{id:true}});const existing=new Set(outside.map(p=>p.id));return {month,rows,unmatched:unmatched.map(e=>({...e,status:e.sourceId&&existing.has(e.sourceId)?'DATE_MISMATCH':'ORPHAN'}))};},{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,timeout:30000});}
@@ -68,14 +73,14 @@ export class ReportsService {
  let payable=zero,receivable=zero,overduePayable=zero,overdueReceivable=zero;
  const day=(d:Date)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(d);
  const today=day(new Date());
- for(const o of orders){const amount=o.lines.reduce((s,l)=>s.plus(l.quantity.mul(l.unitPrice).mul(o.exchangeRate).minus(l.discountVnd)),zero).toDecimalPlaces(2);const remaining=amount.minus(o.payments.reduce((s,p)=>s.plus(p.amountVnd),zero));const late=o.dueAt&&day(o.dueAt)<today;if(o.direction==='IMPORT'){payable=payable.plus(remaining);if(late&&remaining.gt(0))overduePayable=overduePayable.plus(remaining);}else{receivable=receivable.plus(remaining);if(late&&remaining.gt(0))overdueReceivable=overdueReceivable.plus(remaining);}}
+ for(const o of orders){const amount=orderTotals(o).payableTotal;const remaining=amount.minus(o.payments.reduce((s,p)=>s.plus(p.amountVnd),zero));const late=o.dueAt&&day(o.dueAt)<today;if(o.direction==='IMPORT'){payable=payable.plus(remaining);if(late&&remaining.gt(0))overduePayable=overduePayable.plus(remaining);}else{receivable=receivable.plus(remaining);if(late&&remaining.gt(0))overdueReceivable=overdueReceivable.plus(remaining);}}
  const opening=await tx.openingDebt.findMany({include:{partner:true,payments:true}});
  const buckets=['NO_DUE','NOT_DUE','1_30','31_60','61_90','OVER_90'] as const;
  const aging=buckets.map(bucket=>({bucket,payable:zero,receivable:zero}));
  const partners=new Map<string,{name:string;code:string;payable:Prisma.Decimal;receivable:Prisma.Decimal}>();
  let openingPayable=zero,openingReceivable=zero,received=zero,disbursed=zero,dueSoonPayable=zero,dueSoonReceivable=zero;
  const track=(type:'PAYABLE'|'RECEIVABLE',amount:Prisma.Decimal,paid:Prisma.Decimal,due:Date|null,partner:{id:string;name:string;code:string})=>{const remaining=amount.minus(paid);if(type==='PAYABLE')disbursed=disbursed.plus(paid);else received=received.plus(paid);if(remaining.lte(0))return;const days=due?Math.round((Date.parse(today)-Date.parse(day(due)))/86400000):null;const index=days===null?0:days<=0?1:days<=30?2:days<=60?3:days<=90?4:5;const key=type==='PAYABLE'?'payable':'receivable';aging[index][key]=aging[index][key].plus(remaining);if(days!==null&&days<=0&&days>=-7){if(type==='PAYABLE')dueSoonPayable=dueSoonPayable.plus(remaining);else dueSoonReceivable=dueSoonReceivable.plus(remaining);}const p=partners.get(partner.id)??{name:partner.name,code:partner.code,payable:zero,receivable:zero};p[key]=p[key].plus(remaining);partners.set(partner.id,p);};
- for(const o of orders){const amount=o.lines.reduce((s,l)=>s.plus(l.quantity.mul(l.unitPrice).mul(o.exchangeRate).minus(l.discountVnd)),zero).toDecimalPlaces(2);track(o.direction==='IMPORT'?'PAYABLE':'RECEIVABLE',amount,o.payments.reduce((s,p)=>s.plus(p.amountVnd),zero),o.dueAt,o.partner);}
+ for(const o of orders){const amount=orderTotals(o).payableTotal;track(o.direction==='IMPORT'?'PAYABLE':'RECEIVABLE',amount,o.payments.reduce((s,p)=>s.plus(p.amountVnd),zero),o.dueAt,o.partner);}
  for(const o of opening){const paid=o.payments.reduce((s,p)=>s.plus(p.amountVnd),zero),remaining=o.amount.minus(paid),late=o.dueAt&&day(o.dueAt)<today;track(o.type,o.amount,paid,o.dueAt,o.partner);if(o.type==='PAYABLE'){openingPayable=openingPayable.plus(remaining);payable=payable.plus(remaining);if(late&&remaining.gt(0))overduePayable=overduePayable.plus(remaining);}else{openingReceivable=openingReceivable.plus(remaining);receivable=receivable.plus(remaining);if(late&&remaining.gt(0))overdueReceivable=overdueReceivable.plus(remaining);}}
  const topPayable=[...partners.values()].filter(p=>p.payable.gt(0)).sort((a,b)=>b.payable.comparedTo(a.payable)).slice(0,10);
  const topReceivable=[...partners.values()].filter(p=>p.receivable.gt(0)).sort((a,b)=>b.receivable.comparedTo(a.receivable)).slice(0,10);
