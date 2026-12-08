@@ -1,7 +1,7 @@
 import {maintenanceDefaults,validateMaintenance} from './office-maintenance';
 import {OfficeService} from './office';
 import {PeriodService} from './period';
-import { Controller, Get, Post, Put, Body, Param, Query, Headers, ForbiddenException, UnauthorizedException, BadRequestException, HttpException, Ip } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, Query, Headers, ForbiddenException, UnauthorizedException, BadRequestException, HttpException, Ip } from '@nestjs/common';
 import { PrismaClient, Direction } from '@prisma/client';
 import { issueSession, verifyPassword, sessionClaims } from './auth';
 import { CatalogService } from './catalog';
@@ -135,6 +135,7 @@ export class ApiController {
  @Get('orders') async orders(@Headers('authorization') h:string,@Query('direction') d:Direction,@Query('page') p='1'){return trade.listOrders(await checkedToken(h),d,Number(p));}
  @Post('orders') async createOrder(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return trade.createDraft(await checkedToken(h),b);}
  @Put('orders/:id/financials') async updateOrderFinancials(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.updateFinancials(await checkedToken(h),id,b);}
+ @Delete('orders/:id') async deleteDraftOrder(@Headers('authorization') h:string,@Param('id') id:string){return trade.deleteDraft(await checkedToken(h),id);}
  @Put('orders/:id') async updateDraftOrder(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.updateDraft(await checkedToken(h),id,b);}
  @Get('warehouse-orders') async warehouseOrders(@Headers('authorization') h:string,@Query('direction') d:string,@Query('page') p='1'){return inventory.orders(await checkedToken(h),d,Number(p));}
  @Get('warehouses') async warehouses(@Headers('authorization') h:string){return inventory.warehouses(await checkedToken(h));}

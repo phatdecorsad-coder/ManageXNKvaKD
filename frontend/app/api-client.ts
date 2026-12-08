@@ -2,6 +2,10 @@ const base = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/$/,'');
 export async function request<T>(path:string, token?:string, body?:unknown, method?:string):Promise<T>{
  if(!base) throw new Error('Chưa cấu hình địa chỉ API');
  const response=await fetch(base+'/api/'+path.replace(/^\//,''),{method:method??(body===undefined?'GET':'POST'),headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
+ if(!response.ok&&method==='DELETE'&&[404,409].includes(response.status)){
+  const detail=await response.json().catch(()=>null);
+  if(typeof detail?.message==='string'&&detail.message.trim())throw new Error(detail.message);
+ }
  if(!response.ok) throw new Error(response.status===401?'Phiên đăng nhập không hợp lệ hoặc đã hết hạn':response.status===403?'Bạn không có quyền truy cập':'Không thể xử lý yêu cầu ('+response.status+')');
  return response.json() as Promise<T>;
 }
