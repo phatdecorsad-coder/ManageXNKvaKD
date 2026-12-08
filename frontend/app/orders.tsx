@@ -2,12 +2,13 @@
 import ExportButtons from './export-buttons';
 import {useState,useEffect,type FormEvent} from 'react';
 import OrderFinancialEditor, {formatOrderMoney, orderSummary, type OrderFinancials} from './order-financials';
-import {printOrder} from './print-order';
+import {printOrder,type Printable} from './print-order';
+import {printQuotation} from './print-quotation';
 import {request,products} from './api-client';
 type Direction='IMPORT'|'EXPORT'|'DOMESTIC';
 type Partner={id:string;code:string;name:string};
 type Line={productId:string;quantity:string;unitPrice:string;discountVnd:string};
-type Order=OrderFinancials & {id:string;code:string;currency:string;exchangeRate:string;incoterm?:string|null;dueAt?:string|null;status:string;partner:Partner;lines:Line[]};
+type Order=Printable & {id:string;partner:Partner & Printable['partner']};
 const blank=():Line=>({productId:'',quantity:'1',unitPrice:'0',discountVnd:'0'});
 export default function Orders({token,role,direction}:{token:string;role:string;direction:Direction}){
  const [rows,setRows]=useState<Order[]>([]),[partners,setPartners]=useState<Partner[]>([]),[items,setItems]=useState<Awaited<ReturnType<typeof products>>['items']>([]),[selected,setSelected]=useState<Record<string,string>>({}),[search,setSearch]=useState(''),[page,setPage]=useState(1),[revision,setRevision]=useState(0),[error,setError]=useState(''),[busy,setBusy]=useState(false),[open,setOpen]=useState(false),[code,setCode]=useState(''),[partnerId,setPartnerId]=useState(''),[currency,setCurrency]=useState('VND'),[rate,setRate]=useState('1'),[incoterm,setIncoterm]=useState(''),[due,setDue]=useState(''),[lines,setLines]=useState<Line[]>([blank()]);
@@ -23,7 +24,7 @@ export default function Orders({token,role,direction}:{token:string;role:string;
  function startEdit(o:Order){setFinancialOrder(null);setEditingId(o.id);setCode(o.code);setPartnerId(o.partner.id);setCurrency(o.currency);setRate(o.exchangeRate);setIncoterm(o.incoterm??'');setDue(o.dueAt?o.dueAt.slice(0,10):'');setLines(o.lines.map(l=>({productId:l.productId,quantity:String(l.quantity),unitPrice:String(l.unitPrice),discountVnd:String(l.discountVnd)})));setSelected(Object.fromEntries(o.lines.map(l=>[l.productId,l.productId])));setSearch('');setOpen(true);window.scrollTo({top:0,behavior:'smooth'})}
  function change(i:number,k:keyof Line,v:string){setLines(old=>old.map((l,j)=>j===i?{...l,[k]:v}:l))}
  async function save(e:FormEvent){e.preventDefault();setBusy(true);setError('');try{await request(editingId?'orders/'+editingId:'orders',token,{code,partnerId,direction,currency,exchangeRate:rate,incoterm:incoterm||null,dueAt:due?due+'T00:00:00+07:00':null,lines},editingId?'PUT':'POST');setOpen(false);setEditingId('');setCode('');setLines([blank()]);setPage(1);setRevision(v=>v+1)}catch(e){setError(e instanceof Error?e.message:'Không thể lưu')}finally{setBusy(false)}}
- function print(o:Order,quote=false){try{printOrder(o,quote?'BÁO GIÁ THAM KHẢO':direction==='IMPORT'?'ĐƠN NHẬP KHẨU':direction==='EXPORT'?'ĐƠN XUẤT KHẨU':'ĐƠN BÁN HÀNG')}catch(e){setError(e instanceof Error?e.message:'Lỗi in')}}
+ function print(o:Order,quote=false){try{if(quote)printQuotation(o);else printOrder(o,direction==='IMPORT'?'ĐƠN NHẬP KHẨU':direction==='EXPORT'?'ĐƠN XUẤT KHẨU':'ĐƠN BÁN HÀNG')}catch(e){setError(e instanceof Error?e.message:'Lỗi in')}}
  const amount=(l:Line,r:string)=>Number(l.quantity)*Number(l.unitPrice)*Number(r)-Number(l.discountVnd);
  const money=(n:number)=>n.toLocaleString('vi-VN',{maximumFractionDigits:2})+' đ';
  const exportRows = [
