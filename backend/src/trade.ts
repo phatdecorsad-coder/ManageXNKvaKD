@@ -1,3 +1,4 @@
+import { hasOrderFinancialFields, orderTotals, parseOrderFinancials, validateOrderTotal } from './order-totals';
 import {periodGuard,monthOf} from './period';
 import { PrismaClient, Prisma, Direction } from '@prisma/client';
 import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
@@ -55,7 +56,28 @@ export class TradeService {
  const u=await auth(this.db,token,'trade','read');
  this.checkDirection(u.role,direction);
  if(!Number.isSafeInteger(page)||page<1||page>100000) throw new BadRequestException('Invalid page');
- return this.db.tradeOrder.findMany({where:{direction},orderBy:{createdAt:'desc'},skip:(page-1)*50,take:50,include:{partner:true,lines:{include:{product:true}}}});
+ const orders=await this.db.tradeOrder.findMany({where:{direction},orderBy:{createdAt:'desc'},skip:(page-1)*50,take:50,include:{partner:true,lines:{include:{product:true}}}});
+ return orders.map(order=>this.withTotals(order));
+ }
+ private withTotals<T extends Parameters<typeof orderTotals>[0]>(order:T) {
+  const {netGoods, ...totals}=orderTotals(order);
+  return {...order,otherCharges:order.otherCharges??[],totals};
+ }
+ async updateFinancials(token:string,id:string,input:Record<string,unknown>) {
+  const user=await auth(this.db,token,'finance','write');
+  if(user.role!=='ADMIN'&&user.role!=='ACCOUNTANT') throw new ForbiddenException();
+  const data=parseOrderFinancials(input);
+  return this.db.$transaction(async tx=>{
+   const order=await tx.tradeOrder.findUnique({where:{id},include:{lines:true,payments:true}});
+   if(!order||order.status==='CANCELLED') throw new BadRequestException('Đơn không hợp lệ hoặc đã hủy');
+   if(order.recognizedAt) await periodGuard(tx,monthOf(order.recognizedAt));
+   const totals=validateOrderTotal({...order,...data});
+   const paid=order.payments.reduce((sum,payment)=>sum.plus(payment.amountVnd),new Prisma.Decimal(0));
+   if(totals.payableTotal.lt(paid)) throw new BadRequestException('Tổng thanh toán thấp hơn số đã thanh toán');
+   const updated=await tx.tradeOrder.update({where:{id},data,include:{lines:true}});
+   await tx.audit.create({data:{userId:user.id,action:'UPDATE_ORDER_FINANCIALS',entity:'TradeOrder',entityId:id}});
+   return this.withTotals(updated);
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
  private checkDirection(role:string,direction:Direction) {
  if(!Object.values(Direction).includes(direction)) throw new BadRequestException('Invalid direction');
@@ -76,6 +98,7 @@ export class TradeService {
  }
  async updateDraft(token:string,id:string,input:Record<string,unknown>) {
  const u=await auth(this.db,token,'trade','write');
+ if(hasOrderFinancialFields(input)) throw new BadRequestException('Dùng chức năng tài chính của đơn để lưu thuế và khoản cộng');
  const direction=input.direction as Direction;
  this.checkDirection(u.role,direction);
  const currency=str(input.currency,3).toUpperCase();
@@ -106,14 +129,16 @@ export class TradeService {
   if(logistics||shipments||payments||documents) throw new BadRequestException('Đơn đã phát sinh nghiệp vụ liên quan, không thể sửa');
   const partner=await tx.partner.findUnique({where:{id:partnerId}});
   if(!partner||(direction==='IMPORT'?!partner.supplier:!partner.customer)) throw new BadRequestException('Invalid partner');
+  if(!order.orderTaxRate.isZero()||order.otherCharges!==null) validateOrderTotal({...order,exchangeRate,lines});
   await tx.orderLine.deleteMany({where:{orderId:id}});
   const result=await tx.tradeOrder.update({where:{id},data:{code,partnerId,currency,exchangeRate,incoterm,dueAt:date(input.dueAt),lines:{create:lines}},include:{lines:true}});
   await tx.audit.create({data:{userId:u.id,action:'UPDATE_DRAFT',entity:'TradeOrder',entityId:id}});
-  return result;
+  return this.withTotals(result);
  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
  async createDraft(token:string,input:Record<string,unknown>) {
  const u=await auth(this.db,token,'trade','write');
+ if(hasOrderFinancialFields(input)) throw new BadRequestException('Dùng chức năng tài chính của đơn để lưu thuế và khoản cộng');
  const direction=input.direction as Direction;
  this.checkDirection(u.role,direction);
  const currency=str(input.currency,3).toUpperCase();
@@ -135,7 +160,7 @@ export class TradeService {
  if(!partner||(direction==='IMPORT'?!partner.supplier:!partner.customer)) throw new BadRequestException('Invalid partner');
  const order=await tx.tradeOrder.create({data:{code:str(input.code,100),direction,partnerId,currency,exchangeRate,incoterm,dueAt:date(input.dueAt),lines:{create:lines}},include:{lines:true}});
  await tx.audit.create({data:{userId:u.id,action:'CREATE_DRAFT',entity:'TradeOrder',entityId:order.id}});
- return order;
+ return this.withTotals(order);
  });
  }
 }

@@ -1,3 +1,4 @@
+import { orderTotals } from './order-totals';
 import {cashPost} from './cash';
 import {periodGuard,monthOf} from './period';
 import { PrismaClient, Prisma } from '@prisma/client';
@@ -42,7 +43,7 @@ export class AccountingService {
  if(!['ALL','PAYABLE','RECEIVABLE'].includes(type))throw new BadRequestException('Invalid balance type');
  const orders=await this.db.tradeOrder.findMany({where:{status:'COMPLETED',...(type==='PAYABLE'?{direction:'IMPORT' as const}:type==='RECEIVABLE'?{direction:{in:['EXPORT','DOMESTIC'] as ('EXPORT'|'DOMESTIC')[]}}:{})},include:{lines:true,payments:true,partner:true},orderBy:{id:'asc'},skip:(page-1)*50,take:50});
  return orders.map(o=>{
- const amount=o.lines.reduce((s,l)=>s.plus(l.quantity.mul(l.unitPrice).mul(o.exchangeRate).minus(l.discountVnd)),zero).toDecimalPlaces(2);
+ const amount=orderTotals(o).payableTotal;
  const paid=o.payments.reduce((s,p)=>s.plus(p.amountVnd),zero);
  const remaining=amount.minus(paid);
  return {id:o.id,code:o.code,partner:o.partner.name,type:o.direction==='IMPORT'?'PAYABLE':'RECEIVABLE',amount,paid,remaining,dueAt:o.dueAt,overdue:remaining.gt(0)&&!!o.dueAt&&new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(o.dueAt)<new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date())};
@@ -56,7 +57,7 @@ export class AccountingService {
  return this.db.$transaction(async tx=>{await periodGuard(tx,monthOf(validDate(input.date)));
  const order=await tx.tradeOrder.findUnique({where:{id:input.orderId},include:{lines:true,payments:true}});
  if(!order||order.status==='CANCELLED') throw new BadRequestException('Invalid order');
- const total=order.lines.reduce((s,l)=>s.plus(l.quantity.mul(l.unitPrice).mul(order.exchangeRate).minus(l.discountVnd)),zero).toDecimalPlaces(2);
+ const total=orderTotals(order).payableTotal;
  const paid=order.payments.reduce((s,p)=>s.plus(p.amountVnd),zero);
  if(paid.plus(amountVnd).gt(total)) throw new BadRequestException('Payment exceeds order balance');
  const p=await tx.payment.create({data:{reference:required(input.reference,100),orderId:order.id,date:validDate(input.date),amountVnd}});

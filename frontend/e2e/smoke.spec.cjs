@@ -35,3 +35,60 @@ test('mobile navigation',async({page})=>{
  await expect(page.getByRole('heading',{name:'Hàng hóa',exact:true,level:1})).toBeVisible();
  await expect(page.getByRole('button',{name:'Menu',exact:true})).toHaveAttribute('aria-expanded','false');
 });
+
+test('order tax and charges appear in the order, quote and Excel', async ({page, request}) => {
+ const api='http://127.0.0.1:3001/api/';
+ const email='browser-ci@example.invalid', password='Browser-CI-password-123';
+ const auth=await request.post(api+'auth/login',{data:{email,password}});
+ expect(auth.ok()).toBeTruthy();
+ const {token}=await auth.json();
+ async function create(path,data){
+  const response=await request.post(api+path,{data,headers:{Authorization:'Bearer '+token}});
+  expect(response.ok()).toBeTruthy();
+  return response.json();
+ }
+ const product=await create('products',{sku:'BROWSER-TAX',name:'Sản phẩm kiểm thử thuế'});
+ const partner=await create('partners',{code:'BROWSER-TAX',name:'Khách kiểm thử thuế',customer:true});
+ await create('orders',{
+  code:'BROWSER-TAX',direction:'DOMESTIC',partnerId:partner.id,currency:'VND',exchangeRate:'1',
+  lines:[{productId:product.id,quantity:'2',unitPrice:'500',discountVnd:'50'}],
+ });
+ await page.goto('http://127.0.0.1:3000');
+ await page.getByLabel('Email').fill(email);
+ await page.getByLabel('Mật khẩu',{exact:true}).fill(password);
+ await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+ await page.getByRole('complementary',{name:'Điều hướng chính'}).getByRole('button',{name:'Bán hàng nội địa',exact:true}).click();
+ const actions=page.getByLabel('Thao tác với đơn BROWSER-TAX');
+ await actions.click();
+ await page.getByRole('button',{name:'Thuế và khoản cộng',exact:true}).click();
+ await page.getByLabel('Thuế suất (%)').fill('10');
+ await page.getByLabel('Ghi chú thuế').fill('Thuế trên hóa đơn');
+ for(const [i,name,amount] of [[1,'Đóng gói','25'],[2,'Dịch vụ','25']]){
+  await page.getByRole('button',{name:'+ Thêm khoản cộng',exact:true}).click();
+  const group=page.getByRole('group',{name:'Khoản cộng '+i,exact:true});
+  await group.getByLabel('Tên khoản cộng').fill(name);
+  await group.getByLabel('Số tiền (VNĐ)').fill(amount);
+ }
+ await page.getByRole('button',{name:'Lưu tài chính'}).click();
+ await expect(page.getByText('1.100 đ',{exact:true}).first()).toBeVisible();
+ for(const [button,title] of [['In đơn / PDF','ĐƠN BÁN HÀNG'],['In báo giá','BÁO GIÁ THAM KHẢO']]){
+  await actions.click();
+  const popupPromise=page.waitForEvent('popup');
+  await page.getByRole('button',{name:button,exact:true}).click();
+  const popup=await popupPromise;
+  await expect(popup.getByRole('heading',{name:title,exact:true})).toBeVisible();
+  await expect(popup.getByText('Tổng thanh toán: 1.100 đ',{exact:true})).toBeVisible();
+  await expect(popup.getByText(/Thuế trên hóa đơn/)).toBeVisible();
+  await popup.close();
+ }
+ const downloadPromise=page.waitForEvent('download');
+ await page.getByRole('button',{name:'Xuất Excel',exact:true}).click();
+ const download=await downloadPromise;
+ const {Workbook}=require('exceljs');
+ const workbook=new Workbook();
+ await workbook.xlsx.readFile(await download.path());
+ const rows=[];
+ workbook.getWorksheet(1).eachRow(row=>rows.push(row.values));
+ expect(rows).toContainEqual(expect.arrayContaining(['BROWSER-TAX','Tổng thanh toán','1100']));
+ expect(rows).toContainEqual(expect.arrayContaining(['BROWSER-TAX','Thuế đơn hàng (10%)','100','Thuế trên hóa đơn']));
+});
