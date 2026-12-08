@@ -27,7 +27,12 @@ test('import to sale inventory lifecycle',async()=>{
  assert.equal(cost[0].landed.unitCost.toString(),'130000');
  const first=await move('CI-IN1','IN','4',line);
  assert.equal(first.unitCost.toString(),'130000');
- await assert.rejects(trade.complete(token,order.id,{recognizedAt:new Date().toISOString()}));
+ await assert.rejects(trade.complete(token,order.id,{recognizedAt:new Date().toISOString()}),error=>{
+  assert.equal(error.getStatus(),400);
+  assert.equal(error.getResponse().stockIncomplete,true);
+  assert.match(error.getResponse().message,/CI-STOCK: đã nhập 4 \/ 10/);
+  return true;
+ });
  await assert.rejects(move('CI-OVER','IN','7',line));
  await assert.rejects(log.addExpense(token,{orderId:order.id,date:new Date().toISOString(),description:'Late freight',amountVnd:'100'}));
  await move('CI-IN2','IN','6',line);
@@ -38,6 +43,11 @@ test('import to sale inventory lifecycle',async()=>{
  await assert.rejects(move('CI-OVERSTOCK','OUT','5',sale.lines[0].id,b.id));
  const out=await move('CI-OUT','OUT','5',sale.lines[0].id);
  assert.equal(out.unitCost.toString(),'130000');
+ await assert.rejects(trade.complete(token,sale.id,{recognizedAt:new Date(out.date.getTime()-86400000).toISOString()}),error=>{
+  assert.equal(error.getResponse().stockIncomplete,false);
+  assert.match(error.getResponse().message,/theo phiếu kho mới nhất/);
+  return true;
+ });
  await trade.complete(token,sale.id,{recognizedAt:new Date().toISOString()});
  const x=(await inv.balances(token,a.id)).find(r=>r.product.id===p.id),y=(await inv.balances(token,b.id)).find(r=>r.product.id===p.id);
  assert.equal(x.quantity.toString(),'2');assert.equal(y.quantity.toString(),'3');

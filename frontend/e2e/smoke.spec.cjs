@@ -91,4 +91,12 @@ test('order tax and charges appear in the order, quote and Excel', async ({page,
  workbook.getWorksheet(1).eachRow(row=>rows.push(row.values));
  expect(rows).toContainEqual(expect.arrayContaining(['BROWSER-TAX','Tổng thanh toán','1100']));
  expect(rows).toContainEqual(expect.arrayContaining(['BROWSER-TAX','Thuế đơn hàng (10%)','100','Thuế trên hóa đơn']));
+ await actions.click();
+ await page.getByRole('button',{name:'Hoàn tất',exact:true}).click();
+ await expect(page.getByLabel('Ngày ghi nhận')).not.toHaveValue('');
+ await page.getByRole('button',{name:'Xác nhận hoàn tất'}).click();
+ await expect(page.getByRole('alert').filter({hasText:'Chưa đủ số lượng'})).toContainText('BROWSER-TAX: đã xuất 0 / 2');
+ await expect(page.getByRole('cell',{name:'Nháp',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Nhập xuất kho',exact:true}).last().click();
+ await expect(page.getByRole('heading',{name:'Nhập xuất kho',exact:true})).toBeVisible();
 });
