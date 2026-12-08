@@ -71,13 +71,24 @@ test('order tax and charges appear in the order, quote and Excel', async ({page,
  }
  await page.getByRole('button',{name:'Lưu tài chính'}).click();
  await expect(page.getByText('1.100 đ',{exact:true}).first()).toBeVisible();
- for(const [button,title] of [['In đơn / PDF','ĐƠN BÁN HÀNG'],['In báo giá','BÁO GIÁ THAM KHẢO']]){
+ for(const [button,title] of [['In đơn / PDF','ĐƠN BÁN HÀNG'],['In báo giá','BÁO GIÁ HỆ THỐNG ĐIỆN NĂNG LƯỢNG MẶT TRỜI']]){
   await actions.click();
   const popupPromise=page.waitForEvent('popup');
   await page.getByRole('button',{name:button,exact:true}).click();
   const popup=await popupPromise;
   await expect(popup.getByRole('heading',{name:title,exact:true})).toBeVisible();
-  await expect(popup.getByText('Tổng thanh toán: 1.100 đ',{exact:true})).toBeVisible();
+  if(button==='In báo giá'){
+   await expect(popup.getByRole('img',{name:'PHAT DECORS'})).toBeVisible();
+   await expect(popup.getByRole('columnheader',{name:'Hạng mục / Model / Quy cách'})).toBeVisible();
+   await expect(popup.getByRole('row').filter({hasText:'Tổng thanh toán'})).toContainText('1.100 đ');
+   await popup.getByLabel('Số tấm pin').fill('20');
+   await popup.getByLabel('Công suất mỗi tấm (Wp)').fill('630');
+   await expect(popup.getByText('12,6 kWp',{exact:true})).toBeVisible();
+   await expect(popup.getByText('51,03 kWh',{exact:true})).toBeVisible();
+   await expect(popup.getByRole('heading',{name:'ĐIỀU KHOẢN VÀ THANH TOÁN'})).toBeVisible();
+  }else{
+   await expect(popup.getByText('Tổng thanh toán: 1.100 đ',{exact:true})).toBeVisible();
+  }
   await expect(popup.getByText(/Thuế trên hóa đơn/)).toBeVisible();
   await popup.close();
  }
