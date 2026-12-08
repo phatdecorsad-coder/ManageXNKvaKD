@@ -55,6 +55,8 @@ model Product {
   origin String?
   unit String?
   minimumStock Decimal? @db.Decimal(20,4)
+  purchasePrice Decimal? @db.Decimal(20,2)
+  salePrice Decimal? @db.Decimal(20,2)
   imageUrl String?
   lines OrderLine[]
   movements StockMovement[]
