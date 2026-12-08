@@ -1,7 +1,7 @@
 import { hasOrderFinancialFields, orderTotals, parseOrderFinancials, validateOrderTotal } from './order-totals';
 import {periodGuard,monthOf} from './period';
 import { PrismaClient, Prisma, Direction } from '@prisma/client';
-import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { allowed, Area, Action } from './access';
 import { readSession } from './auth';
 
@@ -95,6 +95,39 @@ export class TradeService {
  const result=await tx.tradeOrder.update({where:{id},data:{status:'COMPLETED',recognizedAt}});
  await tx.audit.create({data:{userId:u.id,action:'COMPLETE_ORDER',entity:'TradeOrder',entityId:id}});return result;
  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
+ async deleteDraft(token:string,id:string) {
+  const user=await auth(this.db,token,'trade','write');
+  if(user.role!=='ADMIN'&&user.role!=='TRADE') throw new ForbiddenException();
+  try {
+   return await this.db.$transaction(async tx=>{
+    const order=await tx.tradeOrder.findUnique({where:{id},select:{
+     direction:true,status:true,recognizedAt:true,
+     _count:{select:{logistics:true,shipments:true,payments:true,documents:true}},
+    }});
+    if(!order) throw new NotFoundException('Không tìm thấy đơn. Đơn có thể đã được xóa.');
+    if(order.direction!=='IMPORT'&&order.direction!=='EXPORT') throw new ForbiddenException();
+    if(order.status!=='DRAFT'||order.recognizedAt) {
+     throw new ConflictException('Chỉ được xóa đơn nhập khẩu hoặc xuất khẩu đang ở trạng thái nháp.');
+    }
+    const linkedLine=await tx.orderLine.findFirst({
+     where:{orderId:id,OR:[{tax:{isNot:null}},{movements:{some:{}}},{lockedUnitCost:{not:null}}]},
+     select:{id:true},
+    });
+    if(linkedLine||Object.values(order._count).some(count=>count>0)) {
+     throw new ConflictException('Đơn đã có phiếu kho, giá vốn, thuế hải quan, logistics, vận chuyển, thanh toán hoặc chứng từ.');
+    }
+    await tx.orderLine.deleteMany({where:{orderId:id}});
+    await tx.tradeOrder.delete({where:{id}});
+    await tx.audit.create({data:{userId:user.id,action:'DELETE_DRAFT',entity:'TradeOrder',entityId:id}});
+    return {id};
+   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+  } catch(error) {
+   if(error instanceof Prisma.PrismaClientKnownRequestError&&['P2003','P2025','P2034'].includes(error.code)) {
+    throw new ConflictException('Đơn vừa thay đổi hoặc phát sinh nghiệp vụ. Tải lại danh sách rồi kiểm tra trước khi xóa.');
+   }
+   throw error;
+  }
  }
  async updateDraft(token:string,id:string,input:Record<string,unknown>) {
  const u=await auth(this.db,token,'trade','write');
