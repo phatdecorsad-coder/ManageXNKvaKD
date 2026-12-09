@@ -27,6 +27,12 @@ test('cash ledger integration on disposable CI database',async()=>{
  const summary=await cash.summary(token,Number(month.slice(0,4)));
  const row=summary.months.find(x=>x.month===month);
  assert.equal(row.inflow.toString(),'100');assert.equal(row.outflow.toString(),'0');assert.equal(row.transferNet.toString(),'0');assert.equal(row.end.toString(),'1100');
+ assert.deepEqual(row.inflowSources.map(r=>[r.source,String(r.amount)]),[['MANUAL','100']]);
+ assert.deepEqual(row.outflowSources,[]);
+ const daily=await cash.daily(token,month);
+ assert.equal(String(daily.days.at(-1).balance),'1100');
+ assert.equal(String(daily.days.at(-1).received),'100');
+ assert.equal(String(daily.days.at(-1).spent),'0');
  const entry=await db.cashEntry.findUniqueOrThrow({where:{reference:'CI-T:IN'}});
  const date=new Date(entry.date.getTime()+25200000).toISOString().slice(0,10);
  const rec=await cash.reconcile(token,b.id,{month,rows:[{reference:'BANK-1',date,amount:'300'}]});

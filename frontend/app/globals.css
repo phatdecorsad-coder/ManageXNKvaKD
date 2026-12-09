@@ -55,3 +55,6 @@
 .order-action-menu .order-action-items button:hover,.order-action-menu .order-action-items button:focus-visible{background:var(--soft)}
 .table-scroll:has(.order-action-menu[open]){overflow:visible}
 @media(max-width:760px){.order-action-menu .order-action-items{right:0}.table-scroll:has(.order-action-menu[open]){overflow-x:auto}.order-action-menu .order-action-items{position:static;box-shadow:none;margin-top:5px}}
+
+.finance-business>summary { cursor:pointer; font-weight:650; }
+.finance-business[open]>summary { margin-bottom:15px; }
