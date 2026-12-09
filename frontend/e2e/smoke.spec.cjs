@@ -277,3 +277,33 @@ test('admin edits a quotation and exports the original workbook layout',async({p
  await popup.close();
 
 });
+
+test('order entry pulls the correct catalog price and recomputes exchange rates',async({page})=>{
+ await page.goto('http://127.0.0.1:3000');
+ await page.getByLabel('Email').fill('browser-ci@example.invalid');
+ await page.getByLabel('Mật khẩu',{exact:true}).fill('Browser-CI-password-123');
+ await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+ const nav=page.getByRole('complementary',{name:'Điều hướng chính'});
+ await nav.getByRole('button',{name:'Hàng hóa',exact:true}).click();
+ await page.getByRole('button',{name:'+ Thêm hàng hóa'}).click();
+ await page.getByLabel('SKU',{exact:true}).fill('CI-LINK-GIA');
+ await page.getByLabel('Tên hàng',{exact:true}).fill('Hàng kiểm thử giá');
+ await page.getByLabel('Giá nhập (VND, chưa VAT)').fill('1.000');
+ await page.getByLabel('Giá bán (VND, chưa VAT)').fill('2.500');
+ await page.getByRole('button',{name:'Lưu hàng hóa'}).click();
+ await expect(page.getByRole('cell',{name:'CI-LINK-GIA',exact:true})).toBeVisible();
+ for(const [menu,price,label] of [['Nhập khẩu',1000,'Giá nhập'],['Xuất khẩu',2500,'Giá bán']]){
+  await nav.getByRole('button',{name:menu,exact:true}).click();
+  await page.getByRole('button',{name:'+ Lập đơn hàng',exact:true}).click();
+  await page.getByRole('combobox',{name:'Hàng hóa dòng 1'}).selectOption({label:'CI-LINK-GIA · Hàng kiểm thử giá'});
+  const unit=page.getByLabel('Đơn giá ngoại tệ',{exact:true});
+  await expect.poll(async()=>Number(await unit.inputValue())).toBe(price);
+  await expect(page.getByText(new RegExp(label+' từ Hàng hóa'))).toBeVisible();
+  await page.getByLabel('Ngoại tệ',{exact:true}).selectOption('USD');
+  await page.getByLabel('Tỷ giá',{exact:true}).fill('25000');
+  await expect.poll(async()=>Number(await unit.inputValue())).toBe(price/25000);
+  await unit.fill('3');
+  await page.getByRole('button',{name:'Lấy lại '+label.toLowerCase()}).click();
+  await expect.poll(async()=>Number(await unit.inputValue())).toBe(price/25000);
+ }
+});
