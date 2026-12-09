@@ -50,6 +50,8 @@ export class ApiController {
  @Post('office/notifications/read') async officeReadNotifications(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.readNotifications(await checkedToken(h),b);}
 
  @Get('office/me') async officeMe(@Headers('authorization') h:string){return office.myProfile(await checkedToken(h));}
+ @Get('office/me/bank') async officeOwnBank(@Headers('authorization') h:string){return {bank:await office.ownBank(await checkedModule(h,'payroll'))};}
+ @Get('office/departments/:id/member-profiles/:member') async officeMemberProfile(@Headers('authorization') h:string,@Param('id') id:string,@Param('member') member:string){return office.memberProfile(await checkedToken(h),id,member);}
  @Post('office/me/profile') async officeSaveProfile(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveProfile(await checkedToken(h),b);}
 
  @Get('office/departments/:id/plans') async officePlans(@Headers('authorization') h:string,@Param('id') id:string,@Query('from') from:string,@Query('to') to:string){return office.dailyPlans(await checkedModule(h,'plans'),id,from,to);}

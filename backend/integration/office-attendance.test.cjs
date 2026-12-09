@@ -92,5 +92,21 @@ test('attendance evidence and edit grants on isolated CI database',async()=>{
  assert.equal((await office.companyLinks(p)).find(x=>x.id===link.id).title,'Hồ sơ mới');
  await office.changeCompanyLink(a,link.id);
  assert.equal((await office.companyLinks(a)).some(x=>x.id===link.id),false);
+ await office.saveProfile(e,{bio:'Giới thiệu',avatar:photo,links:['https://example.invalid/site','https://example.invalid/news']});
+ await assert.rejects(office.saveProfile(e,{links:['javascript:alert(1)']}),{status:400});
+ assert.equal((await office.myProfile(e)).profile.avatar,photo);
+ assert.equal((await office.memberProfile(a,dept.id,m.id)).profile.links.length,2);
+ await assert.rejects(office.memberProfile(p,dept.id,m.id),{status:403});
+ const peer=await db.officeMembership.findUniqueOrThrow({where:{userId_departmentId:{userId:users[2].id,departmentId:dept.id}}});
+ await db.officeMembership.update({where:{id:peer.id},data:{manager:true}});
+ assert.equal((await office.memberProfile(p,dept.id,m.id)).profile.bio,'Giới thiệu');
+ await office.saveBankDetails(e,{userId:users[1].id,bankName:'Test bank',bin:'970400',account:'12345678',holder:'WORKER'});
+ assert.equal((await office.ownBank(e)).account,'12345678');
+ assert.equal(await office.ownBank(p),null);
+ assert.equal((await office.memberProfile(p,dept.id,m.id)).bank,undefined);
+ const avatarLink=await office.changeCompanyLink(a,null,{title:'Có ảnh',url:'https://example.invalid',avatar:photo,viewerIds:[users[1].id]});
+ await office.changeCompanyLink(a,avatarLink.id,{title:'Đổi tiêu đề',url:'https://example.invalid',viewerIds:[users[1].id]});
+ assert.equal((await office.companyLinks(e)).find(r=>r.id===avatarLink.id).avatar,photo);
+ assert.equal((await office.companyLinks(p)).some(r=>r.id===avatarLink.id),false);
  }finally{await db.$disconnect()}
 });

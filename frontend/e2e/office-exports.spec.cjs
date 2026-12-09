@@ -3,7 +3,7 @@ const {readFile}=require('node:fs/promises');
 const {Workbook}=require('exceljs');
 
 test('office admin edits attendance, grants one edit and downloads branded attendance and salary files',async({page,request})=>{
- test.setTimeout(55000);
+ test.setTimeout(75000);
  const api='http://127.0.0.1:3001/api/';
  const email='browser-ci@example.invalid',password='Browser-CI-password-123';
  const runId=Date.now().toString(36);
@@ -80,6 +80,49 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  await employeeEdit.getByRole('button',{name:'Lưu chỉnh sửa'}).click();
  await expect(employeeEdit).toHaveCount(0);
  await expect(employeePage.getByRole('button',{name:'Sửa chấm công',exact:true})).toHaveCount(0);
+ const employeeNav=employeePage.getByRole('navigation',{name:'Chức năng văn phòng'});
+ await employeeNav.getByRole('combobox').selectOption('profile');
+ await employeePage.getByLabel('Giới thiệu bản thân').fill('Hồ sơ kiểm thử');
+ await employeePage.getByLabel(/Trang web cá nhân/).fill('https://example.invalid/profile');
+ const png=await employeePage.evaluate(()=>{
+  const canvas=document.createElement('canvas');
+  canvas.width=20;canvas.height=20;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#17456d';ctx.fillRect(0,0,20,20);
+  return canvas.toDataURL('image/png').split(',')[1];
+ });
+ await employeePage.getByLabel('Ảnh đại diện',{exact:true}).setInputFiles({
+  name:'avatar.png',mimeType:'image/png',buffer:Buffer.from(png,'base64'),
+ });
+ await expect(employeePage.getByAltText('Ảnh đại diện xem trước')).toBeVisible();
+ await employeePage.getByRole('button',{name:'Lưu hồ sơ',exact:true}).click();
+ await expect(employeePage.getByText('Đã lưu hồ sơ.')).toBeVisible();
+ await employeePage.getByLabel('Tên ngân hàng',{exact:true}).fill('Ngân hàng kiểm thử');
+ await employeePage.getByLabel(/Mã BIN/).fill('970400');
+ await employeePage.getByLabel('Số tài khoản',{exact:true}).fill('12345678');
+ await employeePage.getByLabel('Chủ tài khoản',{exact:true}).fill('NGUYEN THI MAI');
+ await employeePage.getByRole('button',{name:'Lưu thông tin ngân hàng',exact:true}).click();
+ await expect(employeePage.getByText('Đã lưu thông tin ngân hàng')).toBeVisible();
+ const qrLink=await employeePage.getByRole('link',{name:'Mở bảng chấm công của nhân viên'}).getAttribute('href');
+ expect(new URL(qrLink).searchParams.get('attendance')).toBe(member.id);
+ const attendancePage=await page.context().newPage();
+ await attendancePage.goto(qrLink);
+ await attendancePage.getByLabel('Email').fill(employeeEmail);
+ await attendancePage.getByLabel('Mật khẩu',{exact:true}).fill(password);
+ await attendancePage.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+ await attendancePage.getByLabel('Tháng chấm công').fill(month);
+ await expect(attendancePage.getByRole('heading',{name:/Nguyễn Thị Mai/})).toBeVisible();
+ await attendancePage.close();
+ await officeNav.getByRole('combobox').selectOption('people');
+ await page.getByRole('combobox',{name:'Phòng ban',exact:true}).selectOption(department.id);
+ await page.getByRole('button',{name:'Nguyễn Thị Mai',exact:true}).click();
+ const profileDialog=page.getByRole('dialog',{name:'Nguyễn Thị Mai'});
+ await expect(profileDialog.getByText('Hồ sơ kiểm thử')).toBeVisible();
+ await profileDialog.getByRole('button',{name:'Phóng to ảnh đại diện'}).click();
+ await expect(profileDialog.getByRole('button',{name:'Thu nhỏ ảnh đại diện'})).toBeVisible();
+ await profileDialog.getByRole('button',{name:'Đóng',exact:true}).click();
+ await officeNav.getByRole('combobox').selectOption('attendance');
+ await page.getByLabel('Tháng',{exact:true}).fill(month);
  await employeePage.getByRole('button',{name:'Giấy tờ công ty',exact:true}).click();
  await expect(employeePage.getByRole('link',{name:'Hồ sơ '+runId})).toHaveAttribute('href','https://example.invalid/company');
  await employeePage.close();

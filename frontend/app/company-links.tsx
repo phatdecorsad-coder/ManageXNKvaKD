@@ -1,16 +1,18 @@
 'use client';
 
 import {useEffect,useState,type FormEvent} from 'react';
+import AvatarInput from './avatar-input';
 import {request} from './api-client';
 
-type Link={id:string;title:string;url:string;viewerIds?:string[]};
+type Link={id:string;title:string;url:string;avatar?:string;viewerIds?:string[]};
 type User={id:string;email:string;active:boolean};
-const blank={title:'',url:'',viewerIds:[] as string[],id:''};
+const blank={title:'',url:'',avatar:'',viewerIds:[] as string[],id:''};
 
 export default function CompanyLinks({token,admin}:{token:string;admin:boolean}){
  const [links,setLinks]=useState<Link[]>([]),[users,setUsers]=useState<User[]>([]);
  const [draft,setDraft]=useState<typeof blank|null>(null),[search,setSearch]=useState('');
  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ const [uploading,setUploading]=useState(false);
  const [revision,setRevision]=useState(0);
  useEffect(()=>{
   let active=true;
@@ -32,14 +34,15 @@ export default function CompanyLinks({token,admin}:{token:string;admin:boolean})
  }
  function save(event:FormEvent){
   event.preventDefault();
-  if(draft&&!busy)void change(draft.id?'PUT':'POST',draft.id,draft);
+  if(draft&&!busy&&!uploading)void change(draft.id?'PUT':'POST',draft.id,draft);
  }
  return <section className="panel">
   {error&&<p role="alert">{error}</p>}
-  {admin&&<button type="button" disabled={busy||loading} onClick={()=>{setDraft(blank);setSearch('');setError('')}}>Thêm liên kết</button>}
+  {admin&&<button type="button" disabled={busy||loading||uploading} onClick={()=>{setDraft(blank);setSearch('');setError('')}}>Thêm liên kết</button>}
   {draft&&<form onSubmit={save}>
    <label>Tiêu đề<input required maxLength={120} value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label>
    <label>Đường dẫn web<input required type="url" maxLength={2048} value={draft.url} onChange={e=>setDraft({...draft,url:e.target.value})}/></label>
+   <AvatarInput value={draft.avatar} onChange={avatar=>setDraft(v=>v?{...v,avatar}:v)} onBusy={setUploading} disabled={busy||uploading}/>
    <fieldset style={{gridColumn:'1 / -1'}}>
     <legend>Tài khoản được xem</legend>
     <p>Đã chọn {draft.viewerIds.length} tài khoản. Quản trị viên luôn xem được.</p>
@@ -51,14 +54,14 @@ export default function CompanyLinks({token,admin}:{token:string;admin:boolean})
        {' '}{u.email}{u.active?'':' (Đã khóa)'}</label>)}
     </div>
    </fieldset>
-   <button disabled={busy}>Lưu liên kết</button>
-   <button type="button" disabled={busy} onClick={()=>setDraft(null)}>Hủy</button>
+   <button disabled={busy||uploading}>Lưu liên kết</button>
+   <button type="button" disabled={busy||uploading} onClick={()=>setDraft(null)}>Hủy</button>
   </form>}
   {loading?<p>Đang tải liên kết…</p>:links.length===0&&!error?<p>Chưa có liên kết được cấp quyền xem.</p>:<ul>
    {links.map(link=><li key={link.id}>
-    <a href={link.url} target="_blank" rel="noopener noreferrer">{link.title}</a>
-    {admin&&<>{' '}<button type="button" disabled={busy} onClick={()=>{setDraft({...link,viewerIds:link.viewerIds??[]});setSearch('');setError('')}}>Sửa</button>{' '}
-     <button type="button" disabled={busy} onClick={()=>{if(window.confirm('Xóa liên kết '+link.title+'?'))void change('DELETE',link.id)}}>Xóa</button></>}
+    <a href={link.url} target="_blank" rel="noopener noreferrer">{link.avatar&&<img src={link.avatar} alt="" width={40} height={40} style={{objectFit:'cover',borderRadius:8,verticalAlign:'middle',marginRight:8}}/>}{link.title}</a>
+    {admin&&<>{' '}<button type="button" disabled={busy||uploading} onClick={()=>{setDraft({...link,avatar:link.avatar??'',viewerIds:link.viewerIds??[]});setSearch('');setError('')}}>Sửa</button>{' '}
+     <button type="button" disabled={busy||uploading} onClick={()=>{if(window.confirm('Xóa liên kết '+link.title+'?'))void change('DELETE',link.id)}}>Xóa</button></>}
    </li>)}
   </ul>}
  </section>;
