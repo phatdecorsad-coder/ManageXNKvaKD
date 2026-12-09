@@ -163,6 +163,10 @@ export class ApiController {
  @Delete('warehouses/:id') async deleteWarehouse(@Headers('authorization') h:string,@Param('id') id:string){return inventory.changeWarehouse(await checkedToken(h),id);}
  @Put('stock-movements/:id') async updateStockMovement(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:NonNullable<Parameters<InventoryService['changeMovement']>[2]>){return inventory.changeMovement(await checkedToken(h),id,b??{} as typeof b);}
  @Delete('stock-movements/:id') async deleteStockMovement(@Headers('authorization') h:string,@Param('id') id:string){return inventory.changeMovement(await checkedToken(h),id);}
+ @Get('stock-slips') async stockSlip(@Headers('authorization') h:string,@Query('ids') ids=''){return inventory.slipData(await checkedToken(h),ids.split(','));}
+ @Get('stock-slip-templates/:direction') async stockSlipTemplate(@Headers('authorization') h:string,@Param('direction') d:string){return inventory.slipTemplate(await checkedToken(h),d);}
+ @Put('stock-slip-templates/:direction') async saveStockSlipTemplate(@Headers('authorization') h:string,@Param('direction') d:string,@Body() b:Record<string,unknown>){return inventory.slipTemplate(await checkedToken(h),d,b??{});}
+ @Put('stock-movements/:id/slip-details') async saveStockSlipDetails(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return inventory.saveSlipDetails(await checkedToken(h),id,b);}
  @Get('inventory/:warehouse/movements') async movements(@Headers('authorization') h:string,@Param('warehouse') w:string,@Query('page') p='1'){return inventory.movements(await checkedToken(h),w,Number(p));}
  @Get('inventory/:warehouse') async stock(@Headers('authorization') h:string,@Param('warehouse') w:string){return inventory.balances(await checkedToken(h),w);}
  @Post('inventory/reconcile') async reconcile(@Headers('authorization') h:string,@Body() b:Parameters<InventoryService['reconcile']>[1]){return inventory.reconcile(await checkedToken(h),b);}

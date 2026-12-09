@@ -175,3 +175,42 @@ test('solar sign-in keeps account actions accessible on mobile',async({page})=>{
  await page.getByRole('button',{name:'Đăng ký tài khoản'}).click();
  await expect(page.getByLabel('Xác nhận mật khẩu mới')).toBeVisible();
 });
+
+test('warehouse slip uses posted stock and allows admin to save a template',async({page,request})=>{
+ const api='http://127.0.0.1:3001/api/';
+ const email='browser-ci@example.invalid',password='Browser-CI-password-123';
+ const login=await request.post(api+'auth/login',{data:{email,password}});
+ const {token}=await login.json();
+ async function write(path,data){
+  const response=await request.post(api+path,{data,headers:{Authorization:'Bearer '+token}});
+  expect(response.ok(),await response.text()).toBeTruthy();
+  return response.json();
+ }
+ const warehouse=await write('warehouses',{code:'SLIP-CI',name:'Kho phiếu kiểm thử'});
+ const one=await write('products',{sku:'SLIP-CI-1',name:'Thiết bị A',unit:'Bộ',origin:'Việt Nam'});
+ const two=await write('products',{sku:'SLIP-CI-2',name:'Thiết bị B',unit:'Mét'});
+ for(const [i,product] of [one,two].entries())await write('inventory',{
+  reference:'SLIP-IN-'+(i+1),warehouseId:warehouse.id,productId:product.id,direction:'IN',quantity:String(i+1),unitCost:'100',
+ });
+ await page.goto('http://127.0.0.1:3000');
+ await page.getByLabel('Email').fill(email);
+ await page.getByLabel('Mật khẩu',{exact:true}).fill(password);
+ await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+ await page.getByRole('button',{name:'Nhập xuất kho',exact:true}).click();
+ await page.getByRole('combobox',{name:'Kho',exact:true}).selectOption(warehouse.id);
+ await page.getByRole('checkbox',{name:'Chọn phiếu SLIP-IN-1'}).check();
+ await page.getByRole('checkbox',{name:'Chọn phiếu SLIP-IN-2'}).check();
+ await page.getByRole('button',{name:'In các dòng đã chọn (2)'}).click();
+ const preview=page.getByRole('dialog',{name:'Phiếu kho · Xem trước'});
+ const paper=preview.getByRole('region',{name:'Nội dung phiếu kho'});
+ await expect(paper.getByRole('cell',{name:/Thiết bị A/})).toBeVisible();
+ await expect(paper.getByRole('cell',{name:/Thiết bị B/})).toBeVisible();
+ await preview.getByText('Thiết kế mẫu nhập kho',{exact:true}).click();
+ await preview.getByLabel('Tiêu đề',{exact:true}).fill('PHIẾU KIỂM THỬ');
+ await preview.getByRole('button',{name:'Lưu mẫu phiếu',exact:true}).click();
+ await expect(paper.getByRole('heading',{name:'PHIẾU KIỂM THỬ'})).toBeVisible();
+ await expect(preview.getByText('Đã lưu thiết kế mẫu phiếu.')).toBeVisible();
+ await preview.getByRole('button',{name:'Đóng',exact:true}).click();
+ await page.getByRole('button',{name:'In phiếu / PDF',exact:true}).first().click();
+ await expect(page.getByRole('heading',{name:'PHIẾU KIỂM THỬ'})).toBeVisible();
+});
