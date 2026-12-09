@@ -19,6 +19,7 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  }
  const employee=await post('users',{email:employeeEmail,password,role:'SALES'});
  await post('users',{email:accountantEmail,password,role:'ACCOUNTANT'});
+ await post('office/company-links',{title:'Hồ sơ '+runId,url:'https://example.invalid/company',viewerIds:[employee.id]});
  const department=await post('office/departments',{code:'E2E-'+runId,name:'Bộ phận xuất phiếu',active:true});
  const member=await post('office/members',{departmentId:department.id,userId:employee.id,employeeCode:'NV-XUAT',employeeName:'Nguyễn Thị Mai',approved:true,manager:false,hourlyRate:'32000'});
  const today=new Date(Date.now()+25200000);
@@ -64,9 +65,14 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  await grant.getByRole('button',{name:'Cấp quyền sửa 1 lần'}).click();
  await expect(page.getByText('Đã cấp 1 lượt sửa')).toBeVisible();
 
+ await page.context().grantPermissions(['geolocation']);
+ await page.context().setGeolocation({latitude:10.8,longitude:106.7,accuracy:10});
  const employeePage=await page.context().newPage();
  await openOffice(employeePage,employeeEmail);
  await employeePage.getByRole('navigation',{name:'Chức năng văn phòng'}).getByRole('combobox').selectOption('attendance');
+ await employeePage.getByRole('button',{name:'Chấm công bằng camera',exact:true}).click();
+ await expect(employeePage.getByText(/Đã lấy GPS.*Ngoài lịch/)).toBeVisible();
+ await employeePage.getByRole('button',{name:'Xem bảng chấm công'}).click();
  await employeePage.getByLabel('Tháng',{exact:true}).fill(month);
  await employeePage.getByRole('button',{name:'Sửa chấm công',exact:true}).click();
  const employeeEdit=employeePage.getByRole('dialog',{name:'Sửa chấm công'});
@@ -74,6 +80,8 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  await employeeEdit.getByRole('button',{name:'Lưu chỉnh sửa'}).click();
  await expect(employeeEdit).toHaveCount(0);
  await expect(employeePage.getByRole('button',{name:'Sửa chấm công',exact:true})).toHaveCount(0);
+ await employeePage.getByRole('button',{name:'Giấy tờ công ty',exact:true}).click();
+ await expect(employeePage.getByRole('link',{name:'Hồ sơ '+runId})).toHaveAttribute('href','https://example.invalid/company');
  await employeePage.close();
  await post('office/attendance/'+record.id+'/approve',{approved:true,reason:'Duyệt dữ liệu thử'});
  await page.getByRole('button',{name:'Làm mới / thử lại'}).click();
@@ -105,5 +113,7 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  await accountingPage.getByRole('button',{name:'Xem tất cả theo năm',exact:true}).click();
  await expect(accountingPage.getByRole('region',{name:'Dữ liệu toàn công ty'})).toBeVisible();
  await download(accountingPage.getByRole('button',{name:'Lương năm XLSX',exact:true}),'xlsx',accountingPage);
+ await accountingPage.getByRole('button',{name:'Giấy tờ công ty',exact:true}).click();
+ await expect(accountingPage.getByText('Chưa có liên kết được cấp quyền xem.')).toBeVisible();
  await accountingPage.close();
 });
