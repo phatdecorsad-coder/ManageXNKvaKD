@@ -58,3 +58,38 @@
 
 .finance-business>summary { cursor:pointer; font-weight:650; }
 .finance-business[open]>summary { margin-bottom:15px; }
+
+.sidebar {
+  background-color: #10263b;
+  background-image: linear-gradient(180deg, #10283be0 0%, #0c2339bc 47%, #0b2037ef 100%),
+    var(--sidebar-image, url('/solar-login.webp'));
+  background-position: center, 34% center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+.sidebar .brand {
+  color: #f5faff;
+  text-shadow: 0 2px 8px #051525;
+}
+.sidebar .brand img {
+  box-shadow: 0 4px 18px #05152599;
+}
+.sidebar h3 {
+  color: #c6daf0;
+  text-shadow: 0 1px 6px #051525;
+}
+.sidebar button {
+  color: #f3f8ff;
+  background: #102a40e0;
+  border: 1px solid #b6d1f02c;
+  margin-block: 3px;
+}
+.sidebar button:hover {
+  background: #234863;
+}
+.sidebar button.active,
+.sidebar button.active:hover {
+  background: #26567e;
+  border-color: #8dacc768;
+  border-left-color: #ffab61;
+}

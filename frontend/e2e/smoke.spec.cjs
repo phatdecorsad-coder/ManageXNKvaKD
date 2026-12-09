@@ -15,6 +15,24 @@ test('admin desktop navigation, catalog creation and export',async({page})=>{
  const nav=page.getByRole('complementary',{name:'Điều hướng chính'});
  const menus=['Hàng hóa','Nhà cung cấp','Khách hàng','Nhập khẩu','Xuất khẩu','Bán hàng nội địa','Logistics','Thuế NK','Giá vốn','Vận chuyển','Chứng từ','Nhập xuất kho','Tồn kho','Phải trả','Phải thu','Chi phí vận hành','Lợi nhuận','Quỹ tiền và ngân hàng','Khóa kỳ kế toán','Cài đặt','Tài khoản','Nhật ký','Đổi mật khẩu','Hướng dẫn'];
  for(const name of menus){await nav.getByRole('button',{name,exact:true}).click();await expect(page.getByRole('heading',{name,exact:true,level:1})).toBeVisible();}
+ await expect(nav).toHaveCSS('background-image',/solar-login\.webp/);
+ await nav.getByRole('button',{name:'Cài đặt',exact:true}).click();
+ const png=await page.evaluate(()=>{
+  const canvas=document.createElement('canvas');
+  canvas.width=16;canvas.height=16;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#34567b';ctx.fillRect(0,0,16,16);
+  return canvas.toDataURL('image/png').split(',')[1];
+ });
+ await page.getByLabel('Tải ảnh nền PNG/JPEG').setInputFiles({
+  name:'watermark.png',mimeType:'image/png',buffer:Buffer.from(png,'base64'),
+ });
+ await expect(page.getByAltText('Ảnh nền xem trước')).toBeVisible();
+ await page.getByRole('button',{name:'Lưu ảnh nền',exact:true}).click();
+ await expect(nav).toHaveCSS('background-image',/data:image\/jpeg/);
+ await page.getByRole('button',{name:'Dùng ảnh mặc định',exact:true}).click();
+ await page.getByRole('button',{name:'Lưu ảnh nền',exact:true}).click();
+ await expect(nav).toHaveCSS('background-image',/solar-login\.webp/);
  await nav.getByRole('button',{name:'Hàng hóa',exact:true}).click();
  await page.getByRole('button',{name:'+ Thêm hàng hóa',exact:true}).click();
  await page.getByLabel('SKU',{exact:true}).fill('BROWSER-CI-01');

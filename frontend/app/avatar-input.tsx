@@ -2,7 +2,7 @@
 
 import {useState} from 'react';
 
-export default function AvatarInput({value,onChange,onBusy,disabled}:{value:string;onChange:(value:string)=>void;onBusy:(busy:boolean)=>void;disabled:boolean}){
+export default function AvatarInput({value,onChange,onBusy,disabled,label='Ảnh đại diện',removeLabel='Bỏ ảnh',previewLabel='Ảnh đại diện xem trước'}:{value:string;onChange:(value:string)=>void;onBusy:(busy:boolean)=>void;disabled:boolean;label?:string;removeLabel?:string;previewLabel?:string}){
  const [error,setError]=useState('');
  async function upload(file:File){
   setError('');onBusy(true);
@@ -25,11 +25,11 @@ export default function AvatarInput({value,onChange,onBusy,disabled}:{value:stri
   finally{onBusy(false)}
  }
  return <div>
-  <label>Ảnh đại diện<input type="file" accept="image/jpeg,image/png" disabled={disabled} onChange={e=>{
+  <label>{label}<input type="file" accept="image/jpeg,image/png" disabled={disabled} onChange={e=>{
    const file=e.target.files?.[0];e.target.value='';if(file)void upload(file);
   }}/></label>
   {error&&<p role="alert">{error}</p>}
-  {value&&<><img src={value} alt="Ảnh đại diện xem trước" width={80} height={80} style={{objectFit:'cover',borderRadius:8}}/>
-   <button type="button" disabled={disabled} onClick={()=>onChange('')}>Bỏ ảnh</button></>}
+  {value&&<><img src={value} alt={previewLabel} width={80} height={80} style={{objectFit:'cover',borderRadius:8}}/>
+   <button type="button" disabled={disabled} onClick={()=>onChange('')}>{removeLabel}</button></>}
  </div>;
 }
