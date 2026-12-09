@@ -7,6 +7,22 @@ import {PrismaClient,Prisma} from '@prisma/client';
 import {readSession} from './auth';
 import {attendanceMinutes,requiresApproval,attendanceMonthAllocation,validateAttendanceAllocation,roundedTime} from './office-time';
 function field(v:unknown,max=120){if(typeof v!=='string'||!v.trim()||v.trim().length>max)throw new BadRequestException('Thông tin không hợp lệ');return v.trim()}
+function profileAvatar(value:unknown){
+ if(value==='')return '';
+ const image=field(value,350000),match=/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(image);
+ if(!match)throw new BadRequestException('Ảnh phải là JPEG hoặc PNG.');
+ const bytes=Buffer.from(match[2],'base64');
+ const signature=match[1]==='png'?Buffer.from([137,80,78,71,13,10,26,10]):Buffer.from([255,216,255]);
+ if(bytes.length>262144||!bytes.subarray(0,signature.length).equals(signature))throw new BadRequestException('Ảnh không hợp lệ hoặc vượt 256 KB.');
+ return image;
+}
+function profileLink(value:unknown){
+ try{
+  const url=new URL(field(value,500));
+  if(url.protocol==='https:'&&!url.username&&!url.password)return url.href;
+ }catch{}
+ throw new BadRequestException('Liên kết hồ sơ phải là địa chỉ HTTPS hợp lệ.');
+}
 function dayKey(d:Date){return new Date(+d+7*3600000).toISOString().slice(0,10)}
 function validDay(v:unknown){const s=field(v,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||!Number.isFinite(+new Date(s))||new Date(s).toISOString().slice(0,10)!==s)throw new BadRequestException('Ngày không hợp lệ');return s}
 function bounds(day:string){const start=new Date(day+'T00:00:00+07:00');return {start,end:new Date(+start+86400000)}}
@@ -29,9 +45,9 @@ export class OfficeService{
   const user=await this.actor(token);
   const rows=await this.db.setting.findMany({where:{key:{startsWith:'office-company-link:'}},orderBy:{key:'asc'}});
   return rows.flatMap(({key,value})=>{
-   const link=value as {title:string;url:string;viewerIds:string[]};
+   const link=value as {title:string;url:string;avatar?:string;viewerIds:string[]};
    if(!Array.isArray(link?.viewerIds)||!(user.role==='ADMIN'||link.viewerIds.includes(user.id)))return [];
-   return [{id:key.slice('office-company-link:'.length),title:link.title,url:link.url,
+   return [{id:key.slice('office-company-link:'.length),title:link.title,url:link.url,avatar:link.avatar,
     ...(user.role==='ADMIN'?{viewerIds:link.viewerIds}:{})}];
   }).sort((a,b)=>a.title.localeCompare(b.title,'vi'));
  }
@@ -41,7 +57,8 @@ export class OfficeService{
   if(id&&!/^[a-f0-9-]{36}$/.test(id))throw new BadRequestException('Liên kết không hợp lệ.');
   const linkId=id??randomUUID(),key='office-company-link:'+linkId;
   return this.db.$transaction(async tx=>{
-   if(id&&!await tx.setting.findUnique({where:{key}}))throw new BadRequestException('Liên kết không còn tồn tại.');
+   const previous=id?await tx.setting.findUnique({where:{key}}):null;
+   if(id&&!previous)throw new BadRequestException('Liên kết không còn tồn tại.');
    if(!body){
     await tx.setting.delete({where:{key}});
    }else{
@@ -52,7 +69,9 @@ export class OfficeService{
     if(!Array.isArray(body.viewerIds)||body.viewerIds.length>2000)throw new BadRequestException('Danh sách tài khoản không hợp lệ.');
     const viewerIds=[...new Set(body.viewerIds.map(v=>field(v)))];
     if(await tx.user.count({where:{id:{in:viewerIds}}})!==viewerIds.length)throw new BadRequestException('Có tài khoản không còn tồn tại.');
-    const value={title,url:url.href,viewerIds};
+    const old=previous?.value as {avatar?:string}|undefined;
+    const avatar=body.avatar===undefined?old?.avatar??'':profileAvatar(body.avatar);
+    const value={title,url:url.href,avatar,viewerIds};
     if(id)await tx.setting.update({where:{key},data:{value}});
     else await tx.setting.create({data:{key,value}});
    }
@@ -363,9 +382,53 @@ export class OfficeService{
  async dailyPlans(token:string,departmentId:string,fromValue:string,toValue:string){const u=await this.actor(token),from=validDay(fromValue),to=validDay(toValue);if(to<from||(+new Date(to)-+new Date(from))/86400000>92)throw new BadRequestException('Khoảng ngày không hợp lệ');return this.db.$transaction(async tx=>{const own=await this.scope(tx,u,departmentId);return tx.officeDailyPlan.findMany({where:{day:{gte:from,lte:to},membership:{departmentId,...(u.role==='ADMIN'||own?.manager?{}:{userId:u.id})}},include:{membership:{select:{employeeCode:true,employeeName:true}},task:{select:{id:true,title:true}}},orderBy:[{day:'asc'},{createdAt:'asc'}],take:1000})},{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead})}
  async saveDailyPlan(token:string,b:Record<string,unknown>){const u=await this.actor(token),membershipId=field(b.membershipId),day=validDay(b.day),title=field(b.title,200),status=b.status;const optional=(v:unknown,max:number)=>v===undefined||v===''?'':field(v,max);const notes=optional(b.notes,5000),result=optional(b.result,5000),taskId=optional(b.taskId,120)||null,id=optional(b.id,120),dueAt=b.dueAt?new Date(field(b.dueAt)):null;if(status!=='TODO'&&status!=='DOING'&&status!=='DONE'||dueAt&&!Number.isFinite(+dueAt))throw new BadRequestException('Trạng thái hoặc hạn không hợp lệ');return this.db.$transaction(async tx=>{await fence(tx);const m=await tx.officeMembership.findUnique({where:{id:membershipId}});if(!m?.approved||m.userId!==u.id)throw new ForbiddenException();await this.scope(tx,u,m.departmentId);if(taskId){const task=await this.taskAccess(tx,u,taskId);if(task.team.departmentId!==m.departmentId||task.assigneeId!==m.id&&!task.collaborators.some(x=>x.membershipId===m.id))throw new ForbiddenException()}const data={membershipId,day,title,notes,result,status,taskId,dueAt};if(id){const old=await tx.officeDailyPlan.findUnique({where:{id}});if(old?.membershipId!==membershipId)throw new ForbiddenException()}const row=id?await tx.officeDailyPlan.update({where:{id},data}):await tx.officeDailyPlan.create({data});await tx.audit.create({data:{userId:u.id,action:id?'UPDATE':'CREATE',entity:'OfficeDailyPlan',entityId:row.id}});return row},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
 
- async myProfile(token:string){const u=await this.actor(token);const row=await this.db.setting.findUnique({where:{key:'office-profile:'+u.id}});const memberships=await this.db.officeMembership.findMany({where:{userId:u.id,approved:true,department:{active:true}},select:{id:true,departmentId:true,employeeName:true,employeeCode:true}});return {userId:u.id,profile:row?.value??{},memberships}}
- async saveProfile(token:string,b:Record<string,unknown>){const u=await this.actor(token);const optional=(v:unknown,max:number)=>v===''||v===undefined?'':field(v,max);const bio=optional(b.bio,2000),phone=optional(b.phone,40),link=optional(b.link,500),avatar=optional(b.avatar,350000);if(link){let url:URL;try{url=new URL(link)}catch{throw new BadRequestException('Liên kết không hợp lệ')}if(url.protocol!=='https:'||url.username||url.password)throw new BadRequestException('Chỉ hỗ trợ HTTPS')}if(avatar){if(!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(avatar))throw new BadRequestException('Ảnh không hợp lệ');const bytes=Buffer.from(avatar.split(',')[1],'base64');if(bytes.length>262144||!(avatar.startsWith('data:image/png')?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes[0]===255&&bytes[1]===216&&bytes[2]===255))throw new BadRequestException('Ảnh không hợp lệ')}const key='office-profile:'+u.id,value={bio,phone,link,avatar};return this.db.$transaction(async tx=>{await tx.setting.upsert({where:{key},create:{key,value},update:{value}});await tx.audit.create({data:{userId:u.id,action:'UPDATE_PROFILE',entity:'User',entityId:u.id}});return {saved:true}})}
-
+ async myProfile(token:string){
+  const user=await this.actor(token);
+  const [row,memberships]=await Promise.all([
+   this.db.setting.findUnique({where:{key:'office-profile:'+user.id}}),
+   this.db.officeMembership.findMany({where:{userId:user.id,approved:true,department:{active:true}},
+    select:{id:true,departmentId:true,employeeName:true,employeeCode:true,department:{select:{name:true}}},orderBy:{department:{code:'asc'}}}),
+  ]);
+  return {userId:user.id,email:user.email,profile:row?.value??{},memberships};
+ }
+ async ownBank(token:string){
+  const user=await this.actor(token);
+  return (await this.db.setting.findUnique({where:{key:'office-bank:'+user.id}}))?.value??null;
+ }
+ async memberProfile(token:string,departmentId:string,membershipId:string){
+  const user=await this.actor(token);
+  const own=user.role==='ADMIN'?null:await this.scope(this.db,user,departmentId);
+  const member=await this.db.officeMembership.findFirst({where:{id:membershipId,departmentId},
+   select:{id:true,userId:true,approved:true,employeeName:true,employeeCode:true,department:{select:{name:true}}}});
+  if(!member||(user.role!=='ADMIN'&&(!member.approved||(!own?.manager&&member.userId!==user.id))))throw new ForbiddenException();
+  const row=await this.db.setting.findUnique({where:{key:'office-profile:'+member.userId}});
+  const {avatar,bio,link,links}=(row?.value??{}) as {avatar?:string;bio?:string;link?:string;links?:string[]};
+  return {member:{id:member.id,employeeName:member.employeeName,employeeCode:member.employeeCode,department:member.department},
+   profile:{avatar,bio,link,links}};
+ }
+ async saveProfile(token:string,b:Record<string,unknown>){
+  const user=await this.actor(token),key='office-profile:'+user.id;
+  return this.db.$transaction(async tx=>{
+   const saved=await tx.setting.findUnique({where:{key}});
+   const old=(saved?.value??{}) as {bio?:string;phone?:string;link?:string;links?:string[];avatar?:string};
+   const optional=(v:unknown,max:number)=>typeof v==='string'&&!v.trim()?'':field(v,max);
+   const bio=b.bio===undefined?old.bio??'':optional(b.bio,2000);
+   const phone=b.phone===undefined?old.phone??'':optional(b.phone,40);
+   const avatar=b.avatar===undefined?old.avatar??'':profileAvatar(b.avatar);
+   let links=old.links??(old.link?[old.link]:[]);
+   if(b.links!==undefined){
+    if(!Array.isArray(b.links)||b.links.length>10)throw new BadRequestException('Tối đa 10 liên kết.');
+    links=[...new Set(b.links.map(profileLink))];
+   }else if(b.link!==undefined){
+    const first=optional(b.link,500);
+    links=[...new Set([...(first?[profileLink(first)]:[]),...links.slice(1)])];
+   }
+   const value={bio,phone,avatar,links,link:links[0]??''};
+   await tx.setting.upsert({where:{key},create:{key,value},update:{value}});
+   await tx.audit.create({data:{userId:user.id,action:'UPDATE_PROFILE',entity:'User',entityId:user.id}});
+   return {saved:true};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
  async notifications(token:string){const u=await this.actor(token);return this.db.$transaction(async tx=>{const unread=await tx.officeNotification.count({where:{userId:u.id,readAt:null}});const items=await tx.officeNotification.findMany({where:{userId:u.id},orderBy:[{createdAt:'desc'},{id:'desc'}],take:100});return {unread,items}},{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead})}
  async readNotifications(token:string,b:Record<string,unknown>){const u=await this.actor(token);const all=b.all===true,id=all?undefined:field(b.id);const result=await this.db.officeNotification.updateMany({where:{userId:u.id,readAt:null,...(all?{}:{id})},data:{readAt:new Date()}});return {updated:result.count}}
 
