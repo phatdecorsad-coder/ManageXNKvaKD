@@ -1,4 +1,5 @@
 import { hasOrderFinancialFields, orderTotals, parseOrderFinancials, validateOrderTotal } from './order-totals';
+import {quotationDefaults} from './quotation-defaults';
 import {periodGuard,monthOf} from './period';
 import { PrismaClient, Prisma, Direction } from '@prisma/client';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
@@ -59,6 +60,62 @@ export class TradeService {
  const orders=await this.db.tradeOrder.findMany({where:{direction},orderBy:{createdAt:'desc'},skip:(page-1)*50,take:50,include:{partner:true,lines:{include:{product:true}}}});
  return orders.map(order=>this.withTotals(order));
  }
+ async quotation(token:string,id:string,input?:Record<string,unknown>){
+  const actor=await auth(this.db,token,'trade','read');
+  if(input!==undefined&&actor.role!=='ADMIN')throw new ForbiddenException();
+  const key='order-quotation:'+id;
+  return this.db.$transaction(async tx=>{
+   const order=await tx.tradeOrder.findUnique({where:{id},include:{partner:{select:{name:true,address:true,phone:true,email:true}},
+    lines:{include:{product:{select:{sku:true,name:true,origin:true,unit:true,imageUrl:true}}}}}});
+   if(!order||order.direction==='IMPORT'||order.status==='CANCELLED')throw new NotFoundException('Báo giá không khả dụng.');
+   this.checkDirection(actor.role,order.direction);
+   if(input!==undefined){
+    const fields:Record<string,number>={companyName:500,taxCode:80,companyAddress:500,companyContact:500,title:180,
+     customer:500,address:500,contact:300,code:100,date:10,staff:160,phone:60,validity:120,configuration:200,
+     section:160,intro:2000,serviceLife:200,notes:3000,about:4000,terms:4000,signature:250,customerSignature:250};
+    const values:Record<string,Prisma.InputJsonValue>={};
+    for(const [field,max] of Object.entries(fields)){
+     const value=input[field];
+     if(typeof value!=='string'||value.trim().length>max)throw new BadRequestException('Trường báo giá không hợp lệ: '+field);
+     values[field]=value.trim();
+    }
+    if(!values.title||!values.code||!values.companyName||!values.date||
+     !/^\d{4}-\d{2}-\d{2}$/.test(String(values.date))||
+     !Number.isFinite(Date.parse(String(values.date)))||
+     new Date(String(values.date)).toISOString().slice(0,10)!==values.date)
+     throw new BadRequestException('Cần nhập công ty, tiêu đề, mã và ngày báo giá hợp lệ.');
+    for(const [field,max] of Object.entries({panelCount:1000000,watts:10000,sunHours:24,efficiency:100})){
+     const value=input[field];
+     if(value!==''){
+      const n=decimal(value,4,true);
+      if(n.gt(max)||(field==='panelCount'&&!n.isInteger()))throw new BadRequestException('Thông số ước tính không hợp lệ.');
+     }
+     values[field]=String(value);
+    }
+    const descriptions=input.lines;
+    if(!Array.isArray(descriptions)||descriptions.length>order.lines.length)throw new BadRequestException('Dòng báo giá không hợp lệ.');
+    const valid=new Set(order.lines.map(line=>line.id)), seen=new Set<string>();
+    values.lines=descriptions.map((item:unknown)=>{
+     const row=item as Record<string,unknown>|null;
+     if(typeof row?.id!=='string'||!valid.has(row.id)||seen.has(row.id))throw new BadRequestException('Dòng báo giá đã thay đổi. Vui lòng tải lại.');
+     seen.add(row.id);
+     return {id:row.id,description:opt(row.description,2000)??'',manufacturer:opt(row.manufacturer,160)??''};
+    });
+    await tx.setting.upsert({where:{key},create:{key,value:values},update:{value:values}});
+    await tx.audit.create({data:{userId:actor.id,action:'UPDATE_QUOTATION',entity:'TradeOrder',entityId:id}});
+    return {fields:values};
+   }
+   const settings=await tx.setting.findMany({where:{key:{in:['company',key]}}});
+   const {partner,lines,code,currency,exchangeRate,orderTaxRate,orderTaxNote,otherCharges,createdAt}=order;
+   const discountTotal=lines.reduce((sum,line)=>sum.plus(line.discountVnd),new Prisma.Decimal(0));
+   const {netGoods,...totals}=orderTotals(order);
+   const grossLines=lines.map(line=>line.quantity.mul(line.unitPrice).mul(exchangeRate).toDecimalPlaces(2,Prisma.Decimal.ROUND_HALF_UP));
+   return {partner,lines:lines.map(({id,quantity,unitPrice,discountVnd,product})=>({id,quantity,unitPrice,discountVnd,product})),
+    code,currency,exchangeRate,createdAt,orderTaxRate,orderTaxNote,otherCharges:otherCharges??[],totals,
+    defaults:quotationDefaults,discountTotal,grossLines,grossTotal:netGoods.plus(discountTotal).toDecimalPlaces(2,Prisma.Decimal.ROUND_HALF_UP),
+    company:settings.find(s=>s.key==='company')?.value??{},fields:settings.find(s=>s.key===key)?.value??null};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
  private withTotals<T extends Parameters<typeof orderTotals>[0]>(order:T) {
   const {netGoods, ...totals}=orderTotals(order);
   return {...order,otherCharges:order.otherCharges??[],totals};
@@ -117,6 +174,7 @@ export class TradeService {
      throw new ConflictException('Đơn đã có phiếu kho, giá vốn, thuế hải quan, logistics, vận chuyển, thanh toán hoặc chứng từ.');
     }
     await tx.orderLine.deleteMany({where:{orderId:id}});
+    await tx.setting.deleteMany({where:{key:'order-quotation:'+id}});
     await tx.tradeOrder.delete({where:{id}});
     await tx.audit.create({data:{userId:user.id,action:'DELETE_DRAFT',entity:'TradeOrder',entityId:id}});
     return {id};
