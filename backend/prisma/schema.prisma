@@ -305,6 +305,9 @@ model OfficeLocation {
  name String
  address String
  mapsUrl String?
+ latitude Float?
+ longitude Float?
+ radiusMeters Int?
  active Boolean @default(true)
  shifts OfficeShift[]
  quotas OfficeQuota[]

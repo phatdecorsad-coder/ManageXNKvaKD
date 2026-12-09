@@ -90,6 +90,12 @@ export class ApiController {
  @Get('office/evidence/:id') async officeEvidence(@Headers('authorization') h:string,@Param('id') id:string){return office.viewEvidence(await checkedModule(h,'attendance'),id);}
  @Post('office/evidence/purge') async officePurgeEvidence(@Headers('authorization') h:string){return office.purgeEvidence(await checkedModule(h,'attendance'));}
 
+ @Get('office/departments/:id/attendance/shifts') async officeAttendanceShifts(@Headers('authorization') h:string,@Param('id') id:string){return office.attendanceShifts(await checkedModule(h,'attendance'),id);}
+ @Post('office/attendance/check') async officeAttendanceCheck(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.attendanceCheck(await checkedModule(h,'attendance'),b);}
+ @Get('office/company-links') async officeCompanyLinks(@Headers('authorization') h:string){return office.companyLinks(await checkedToken(h));}
+ @Post('office/company-links') async officeAddCompanyLink(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.changeCompanyLink(await checkedToken(h),null,b??{});}
+ @Put('office/company-links/:id') async officeEditCompanyLink(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.changeCompanyLink(await checkedToken(h),id,b??{});}
+ @Delete('office/company-links/:id') async officeDeleteCompanyLink(@Headers('authorization') h:string,@Param('id') id:string){return office.changeCompanyLink(await checkedToken(h),id);}
  @Post('office/attendance/check-in') async officeCheckIn(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.checkIn(await checkedModule(h,'attendance'),b);}
  @Post('office/attendance/:id/check-out') async officeCheckOut(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.checkOut(await checkedModule(h,'attendance'),id,b);}
  @Get('office/departments/:id/attendance/report') async officeAttendanceReport(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') month:string,@Query('membershipId') member?:string){return office.attendanceReport(await checkedModule(h,'attendance'),id,month,member);}
