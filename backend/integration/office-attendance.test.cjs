@@ -61,5 +61,36 @@ test('attendance evidence and edit grants on isolated CI database',async()=>{
  await office.purgeEvidence(a);
  const purged=await db.officeEvidence.findUniqueOrThrow({where:{id:evidence.id}});
  assert.equal(purged.data,null);assert.equal(purged.latitude,10.8);
+ const loc=await office.saveLocation(a,{departmentId:dept.id,code:'GPS',name:'Văn phòng',address:'CI',active:true,latitude:'10.8',longitude:'106.7',radiusMeters:'150'});
+ assert.equal((await office.saveLocation(a,{departmentId:dept.id,code:'GPS',name:'Văn phòng',address:'Updated',active:true})).radiusMeters,150);
+ const shiftStart=new Date();
+ const shift=await db.officeShift.create({data:{membershipId:m.id,locationId:loc.id,startsAt:shiftStart,endsAt:new Date(+shiftStart+3600000)}});
+ const gpsInput={...input,shiftId:shift.id};
+ const check=await office.attendanceCheck(e,gpsInput);
+ assert.equal(check.locationVerified,true);
+ assert.equal(check.time,'ON_TIME');
+ await assert.rejects(office.attendanceCheck(e,{...gpsInput,latitude:11}),/ngoài khu vực/);
+ await assert.rejects(office.attendanceCheck(e,{...gpsInput,accuracy:300}),/chưa đủ chính xác/);
+ await assert.rejects(office.checkIn(e,{...gpsInput,latitude:11}),/ngoài khu vực/);
+ await assert.rejects(office.attendanceCheck(p,gpsInput),{status:403});
+ const verified=await office.checkIn(e,gpsInput);
+ await db.officeAttendance.update({where:{id:verified.id},data:{actualIn:new Date(Date.now()-60000)}});
+ const exit=await office.attendanceCheck(e,gpsInput);
+ assert.equal(exit.attendanceId,verified.id);
+ assert.equal(exit.time,'EARLY_OUT');
+ await assert.rejects(office.checkOut(e,verified.id,{...gpsInput,latitude:11}),/ngoài khu vực/);
+ await office.checkOut(e,verified.id,gpsInput);
+ assert.equal((await office.companyAttendance(a,month)).some(item=>item.membership.employeeCode==='002'&&item.status==='NO_ATTENDANCE'),true);
+
+ const link=await office.changeCompanyLink(a,null,{title:'Hồ sơ',url:'https://example.invalid/ho-so',viewerIds:[users[1].id]});
+ assert.equal((await office.companyLinks(e)).find(x=>x.id===link.id).viewerIds,undefined);
+ assert.equal((await office.companyLinks(p)).some(x=>x.id===link.id),false);
+ await assert.rejects(office.changeCompanyLink(e,link.id),{status:403});
+ await assert.rejects(office.changeCompanyLink(a,link.id,{title:'Hồ sơ',url:'javascript:alert(1)',viewerIds:[]}),{status:400});
+ await office.changeCompanyLink(a,link.id,{title:'Hồ sơ mới',url:'https://example.invalid/moi',viewerIds:[users[2].id]});
+ assert.equal((await office.companyLinks(e)).some(x=>x.id===link.id),false);
+ assert.equal((await office.companyLinks(p)).find(x=>x.id===link.id).title,'Hồ sơ mới');
+ await office.changeCompanyLink(a,link.id);
+ assert.equal((await office.companyLinks(a)).some(x=>x.id===link.id),false);
  }finally{await db.$disconnect()}
 });
