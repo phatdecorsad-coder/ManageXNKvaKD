@@ -1,0 +1,94 @@
+const {test,expect}=require('@playwright/test');
+const {readFile}=require('node:fs/promises');
+const {Workbook}=require('exceljs');
+
+test('office admin edits attendance, grants one edit and downloads branded attendance and salary files',async({page,request})=>{
+ test.setTimeout(55000);
+ const api='http://127.0.0.1:3001/api/';
+ const email='browser-ci@example.invalid',password='Browser-CI-password-123';
+ const runId=Date.now().toString(36);
+ const employeeEmail='office-export-'+runId+'@example.invalid';
+ const auth=await request.post(api+'auth/login',{data:{email,password}});
+ expect(auth.ok()).toBeTruthy();
+ const {token}=await auth.json();
+ async function post(path,data,method='POST'){
+  const response=await request.fetch(api+path,{method,data,headers:{Authorization:'Bearer '+token}});
+  expect(response.ok(),await response.text()).toBeTruthy();
+  return response.json();
+ }
+ const employee=await post('users',{email:employeeEmail,password,role:'SALES'});
+ const department=await post('office/departments',{code:'E2E-'+runId,name:'Bộ phận xuất phiếu',active:true});
+ const member=await post('office/members',{departmentId:department.id,userId:employee.id,employeeCode:'NV-XUAT',employeeName:'Nguyễn Thị Mai',approved:true,manager:false,hourlyRate:'32000'});
+ const today=new Date(Date.now()+25200000);
+ const month=new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth()-1,1)).toISOString().slice(0,7);
+ const record=await post('office/attendance/supplement',{
+  membershipId:member.id,actualIn:month+'-05T08:00:00+07:00',actualOut:month+'-05T17:00:00+07:00',breakMinutes:60,reason:'Dữ liệu thử',
+ });
+ async function openOffice(target,emailAddress=email){
+  await target.goto('http://127.0.0.1:3000');
+  await target.getByLabel('Email').fill(emailAddress);
+  await target.getByLabel('Mật khẩu',{exact:true}).fill(password);
+  await target.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+  await target.getByRole('button',{name:'Quản lý văn phòng',exact:true}).click();
+ }
+ async function download(button,extension){
+  const completed=page.waitForEvent('download',{timeout:15000});
+  await button.click();
+  const file=await completed;
+  expect(file.suggestedFilename()).toMatch(new RegExp('\\.'+extension+'$'));
+  const path=await file.path();
+  if(extension==='pdf')expect((await readFile(path)).subarray(0,5).toString()).toBe('%PDF-');
+  if(extension==='xlsx'){
+   const book=new Workbook();
+   await book.xlsx.readFile(path);
+   expect(book.getWorksheet(1).getImages()).toHaveLength(1);
+   expect(book.getWorksheet(1).getCell('B1').value).toContain('PHAT DECORS');
+  }
+  if(extension==='docx')expect((await readFile(path)).subarray(0,2).toString()).toBe('PK');
+ }
+ await openOffice(page);
+ const officeNav=page.getByRole('navigation',{name:'Chức năng văn phòng'});
+ await officeNav.getByRole('button',{name:/^Chấm công/}).click();
+ await page.getByRole('combobox',{name:'Phòng ban',exact:true}).selectOption(department.id);
+ await page.getByLabel('Tháng',{exact:true}).fill(month);
+ await page.getByRole('button',{name:'Sửa chấm công',exact:true}).click();
+ const edit=page.getByRole('dialog',{name:'Sửa chấm công'});
+ await edit.getByLabel('Lý do').fill('Admin kiểm tra giờ công');
+ await edit.getByRole('button',{name:'Lưu chỉnh sửa'}).click();
+ await expect(edit).toHaveCount(0);
+ await page.getByRole('button',{name:'Cho phép sửa 1 lần',exact:true}).click();
+ const grant=page.getByRole('dialog',{name:'Cho phép nhân viên sửa 1 lần'});
+ await grant.getByLabel('Lý do').fill('Sửa giờ thực tế một lần');
+ await grant.getByRole('button',{name:'Cấp quyền sửa 1 lần'}).click();
+ await expect(page.getByText('Đã cấp 1 lượt sửa')).toBeVisible();
+
+ const employeePage=await page.context().newPage();
+ await openOffice(employeePage,employeeEmail);
+ await employeePage.getByRole('navigation',{name:'Chức năng văn phòng'}).getByRole('button',{name:/^Chấm công/}).click();
+ await employeePage.getByRole('button',{name:'Xem bảng chấm công'}).click();
+ await employeePage.getByLabel('Tháng',{exact:true}).fill(month);
+ await employeePage.getByRole('button',{name:'Sửa chấm công',exact:true}).click();
+ const employeeEdit=employeePage.getByRole('dialog',{name:'Sửa chấm công'});
+ await employeeEdit.getByLabel('Lý do').fill('Nhân viên xác nhận giờ thực tế');
+ await employeeEdit.getByRole('button',{name:'Lưu chỉnh sửa'}).click();
+ await expect(employeeEdit).toHaveCount(0);
+ await expect(employeePage.getByRole('button',{name:'Sửa chấm công',exact:true})).toHaveCount(0);
+ await employeePage.close();
+ await post('office/attendance/'+record.id+'/approve',{approved:true,reason:'Duyệt dữ liệu thử'});
+ await page.getByRole('button',{name:'Làm mới / thử lại'}).click();
+ for(const extension of ['xlsx','docx','pdf']){
+  await download(page.getByRole('button',{name:'Xuất phiếu chấm công '+extension.toUpperCase()}),extension);
+ }
+ await officeNav.getByRole('button',{name:/^Tiền lương/}).click();
+ await page.getByLabel('Kỳ lương',{exact:true}).fill(month);
+ for(const extension of ['xlsx','pdf']){
+  await download(page.getByRole('button',{name:'Phiếu tạm tính '+extension.toUpperCase(),exact:true}),extension);
+ }
+ await post('office/departments/'+department.id+'/payroll/finalize',{month});
+ await page.getByRole('button',{name:'Làm mới / thử lại'}).click();
+ await page.getByLabel('Năm lương').fill(month.slice(0,4));
+ for(const extension of ['xlsx','pdf']){
+  await download(page.getByRole('button',{name:'Phiếu tháng '+extension.toUpperCase(),exact:true}),extension);
+  await download(page.getByRole('button',{name:'Xuất phiếu lương năm '+extension.toUpperCase(),exact:true}),extension);
+ }
+});

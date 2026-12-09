@@ -76,6 +76,9 @@ export class ApiController {
  @Post('office/departments/:id/payroll/finalize') async officeFinalizePayroll(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.finalizePayroll(await checkedModule(h,'payroll'),id,b);}
 
  @Post('office/payroll/policy') async officePayPolicy(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.payrollPolicy(await checkedModule(h,'payroll'),b);}
+ @Get('office/exports/attendance') async officeCompanyAttendance(@Headers('authorization') h:string,@Query('month') month:string){return office.companyAttendance(await checkedModule(h,'attendance'),month);}
+ @Get('office/exports/payroll') async officeCompanyPayroll(@Headers('authorization') h:string,@Query('period') period:string){return office.companyPayroll(await checkedModule(h,'payroll'),period);}
+ @Get('office/departments/:id/payroll/year') async officeAnnualPayslip(@Headers('authorization') h:string,@Param('id') id:string,@Query('year') year:string,@Query('membershipId') member:string){return office.annualPayslip(await checkedModule(h,'payroll'),id,year,member);}
  @Get('office/departments/:id/payroll') async officePayroll(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') month:string){return office.payrollPreview(await checkedModule(h,'payroll'),id,month);}
 
  @Post('office/attendance/supplement') async officeSupplement(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.supplementAttendance(await checkedModule(h,'attendance'),b);}
@@ -89,6 +92,7 @@ export class ApiController {
 
  @Post('office/attendance/check-in') async officeCheckIn(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.checkIn(await checkedModule(h,'attendance'),b);}
  @Post('office/attendance/:id/check-out') async officeCheckOut(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.checkOut(await checkedModule(h,'attendance'),id,b);}
+ @Get('office/departments/:id/attendance/report') async officeAttendanceReport(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') month:string,@Query('membershipId') member?:string){return office.attendanceReport(await checkedModule(h,'attendance'),id,month,member);}
  @Get('office/departments/:id/attendance') async officeAttendance(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') month:string){return office.attendance(await checkedModule(h,'attendance'),id,month);}
  @Post('office/attendance/:id/allocation') async officeSaveAllocation(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.saveAttendanceAllocation(await checkedModule(h,'payroll'),id,b);}
  @Post('office/attendance/:id/approve') async officeApproveAttendance(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.approveAttendance(await checkedModule(h,'attendance'),id,b);}
