@@ -36,6 +36,15 @@ test('HTTP security smoke test on isolated CI database',async()=>{
  assert.equal((await call('/auth/login','POST',{email,password})).status,401);
  assert.equal((await call('/users/'+employee.id,'PUT',{role:'SALES',active:true},adminToken)).status,200);
  const employeeToken=(await (await call('/auth/login','POST',{email,password})).json()).token;
+ const watermark='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=';
+ assert.equal((await call('/settings/sidebar-watermark')).status,401);
+ assert.deepEqual(await (await call('/settings/sidebar-watermark','GET',undefined,employeeToken)).json(),{image:''});
+ assert.equal((await call('/settings/sidebar-watermark','PUT',{image:watermark},employeeToken)).status,403);
+ assert.equal((await call('/settings/sidebar-watermark','PUT',{image:'data:image/png;base64,AAAA'},adminToken)).status,400);
+ assert.equal((await call('/settings/sidebar-watermark','PUT',{image:watermark},adminToken)).status,200);
+ assert.deepEqual(await (await call('/settings/sidebar-watermark','GET',undefined,employeeToken)).json(),{image:watermark});
+ assert.equal((await call('/settings/sidebar-watermark','PUT',{image:''},adminToken)).status,200);
+ assert.deepEqual(await (await call('/settings/sidebar-watermark','GET',undefined,employeeToken)).json(),{image:''});
  assert.equal((await call('/account-requests','GET',undefined,employeeToken)).status,403);
  assert.equal((await call('/auth/forgot-password','POST',{email})).status,201);
  const requests=await (await call('/account-requests','GET',undefined,adminToken)).json();

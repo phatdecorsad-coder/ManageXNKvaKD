@@ -13,6 +13,30 @@ export class SystemService{
  async changePassword(token:string,b:Record<string,unknown>){const u=await this.auth(token);if(typeof b.current!=='string'||!verifyPassword(b.current,u.passwordHash))throw new UnauthorizedException('Invalid current password');const passwordHash=hashPassword(password(b.password));await this.db.$transaction(async tx=>{const result=await tx.user.updateMany({where:{id:u.id,passwordHash:u.passwordHash},data:{passwordHash,sessionVersion:{increment:1}}});if(result.count!==1)throw new BadRequestException('Password changed concurrently');await tx.setting.deleteMany({where:{key:'password-change-required:'+u.id}});await tx.audit.create({data:{userId:u.id,action:'CHANGE_PASSWORD',entity:'User',entityId:u.id}});});return {ok:true};}
  async audit(token:string,page:number){const u=await this.auth(token);if(!allowed(u.role,'audit','read'))throw new ForbiddenException();if(!Number.isSafeInteger(page)||page<1||page>100000)throw new BadRequestException('Invalid page');return this.db.audit.findMany({include:{user:{select:{email:true}}},orderBy:[{createdAt:'desc'},{id:'desc'}],skip:(page-1)*50,take:50});}
  async settings(token:string){const u=await this.auth(token);return this.db.setting.findUnique({where:{key:'company'}});}
+ async sidebarWatermark(token:string){
+  await this.auth(token);
+  const setting=await this.db.setting.findUnique({where:{key:'sidebar-watermark'}});
+  return {image:typeof setting?.value==='string'?setting.value:''};
+ }
+ async saveSidebarWatermark(token:string,input:Record<string,unknown>){
+  const user=await this.auth(token);
+  if(user.role!=='ADMIN')throw new ForbiddenException();
+  const image=input?.image;
+  if(typeof image!=='string'||image.length>350000)throw new BadRequestException('Ảnh nền không hợp lệ hoặc quá lớn.');
+  if(image){
+   const match=/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(image);
+   if(!match)throw new BadRequestException('Ảnh nền phải là PNG hoặc JPEG.');
+   const bytes=Buffer.from(match[2],'base64');
+   const signature=match[1]==='png'?Buffer.from([137,80,78,71,13,10,26,10]):Buffer.from([255,216,255]);
+   if(bytes.length>262144||!bytes.subarray(0,signature.length).equals(signature))throw new BadRequestException('Ảnh nền không hợp lệ hoặc quá lớn.');
+  }
+  return this.db.$transaction(async tx=>{
+   const key='sidebar-watermark';
+   await tx.setting.upsert({where:{key},create:{key,value:image},update:{value:image}});
+   await tx.audit.create({data:{userId:user.id,action:'UPDATE',entity:'Setting',entityId:key}});
+   return {image};
+  });
+ }
  async saveSettings(token:string,b:Record<string,unknown>){const u=await this.auth(token);if(!allowed(u.role,'settings','write'))throw new ForbiddenException();const value:Record<string,string>={};for(const k of ['name','taxCode','address','phone','email']){if(typeof b[k]!=='string'||(b[k] as string).length>500)throw new BadRequestException('Invalid company field');value[k]=(b[k] as string).trim();}if(!value.name)throw new BadRequestException('Company name required');if(b.logo!==undefined){if(typeof b.logo!=='string'||b.logo.length>350000)throw new BadRequestException('Invalid logo');if(b.logo){const m=/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(b.logo);if(!m)throw new BadRequestException('Logo must be PNG or JPEG');const bytes=Buffer.from(m[2],'base64');if(bytes.length>262144||!(m[1]==='png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes.subarray(0,3).equals(Buffer.from([255,216,255]))))throw new BadRequestException('Invalid logo image');}value.logo=b.logo;}return this.db.$transaction(async tx=>{const v=await tx.setting.upsert({where:{key:'company'},create:{key:'company',value},update:{value}});await tx.audit.create({data:{userId:u.id,action:'UPDATE',entity:'Setting',entityId:'company'}});return v;});}
 
  async revokeSessions(token:string,id:string){const u=await this.auth(token);if(u.role!=='ADMIN'&&u.id!==id)throw new ForbiddenException();return this.db.$transaction(async tx=>{await tx.user.update({where:{id},data:{sessionVersion:{increment:1}}});await tx.audit.create({data:{userId:u.id,action:'REVOKE_SESSIONS',entity:'User',entityId:id}});return {ok:true}})}

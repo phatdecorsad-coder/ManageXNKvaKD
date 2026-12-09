@@ -132,6 +132,8 @@ export class ApiController {
  @Put('users/:id') async updateUser(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return system.update(await checkedToken(h),id,b);}
  @Post('auth/password') async changePassword(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return system.changePassword(await checkedToken(h,true),b);}
  @Get('audit') async audit(@Headers('authorization') h:string,@Query('page') p='1'){return system.audit(await checkedToken(h),Number(p));}
+ @Get('settings/sidebar-watermark') async sidebarWatermark(@Headers('authorization') h:string){return system.sidebarWatermark(await checkedToken(h));}
+ @Put('settings/sidebar-watermark') async saveSidebarWatermark(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return system.saveSidebarWatermark(await checkedToken(h),b);}
  @Get('settings/company') async company(@Headers('authorization') h:string){return system.settings(await checkedToken(h));}
  @Put('settings/company') async saveCompany(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return system.saveSettings(await checkedToken(h),b);}
  @Get('products') async products(@Headers('authorization') h:string,@Query('search') s='',@Query('page') p='1',@Query('images') images='1'){return catalog.list(await checkedToken(h),s,Number(p),50,images!=='0');}
