@@ -21,6 +21,73 @@ export class InventoryService {
  if(!allowed(user.role,'warehouse',action)) throw new ForbiddenException();
  return user;
  }
+ async slipTemplate(token:string,direction:string,input?:Record<string,unknown>){
+  const user=await this.authorize(token,'read');
+  if(direction!=='IN'&&direction!=='OUT')throw new BadRequestException('Loại phiếu không hợp lệ.');
+  const key='stock-slip-template:'+direction;
+  if(input===undefined){
+   const setting=await this.db.setting.findUnique({where:{key}});
+   return {template:setting?.value??null};
+  }
+  if(user.role!=='ADMIN')throw new ForbiddenException();
+  const {title,notes,leftSignature,rightSignature,columns,fontSize,showLogo}=input;
+  const limits=[[title,160],[notes,2500],[leftSignature,100],[rightSignature,100]] as const;
+  if(limits.some(([value,limit])=>typeof value!=='string'||value.trim().length>limit)||
+   typeof title!=='string'||!title.trim()||typeof fontSize!=='number'||!Number.isInteger(fontSize)||fontSize<9||fontSize>14||
+   typeof showLogo!=='boolean'||!Array.isArray(columns)||columns.length<2||columns.length>6||
+   columns.some(column=>!['index','item','origin','quantity','unit','warranty'].includes(column))||
+   new Set(columns).size!==columns.length||!columns.includes('item')||!columns.includes('quantity'))
+   throw new BadRequestException('Mẫu in không hợp lệ. Cần giữ tên hàng và số lượng.');
+  const value={title:title.trim(),notes:(notes as string).trim(),leftSignature:(leftSignature as string).trim(),
+   rightSignature:(rightSignature as string).trim(),columns:columns as string[],fontSize,showLogo};
+  return this.db.$transaction(async tx=>{
+   await tx.setting.upsert({where:{key},create:{key,value},update:{value}});
+   await tx.audit.create({data:{userId:user.id,action:'UPDATE',entity:'StockSlipTemplate',entityId:direction}});
+   return {template:value};
+  });
+ }
+ async slipData(token:string,ids:string[]){
+  await this.authorize(token,'read');
+  if(!ids.length||ids.length>50||ids.some(id=>!id||id.length>120)||new Set(ids).size!==ids.length)
+   throw new BadRequestException('Chọn tối đa 50 dòng ghi sổ.');
+  const rows=await this.db.stockMovement.findMany({
+   where:{id:{in:ids}},select:{id:true,reference:true,date:true,quantitySigned:true,
+    warehouse:{select:{id:true,name:true,code:true}},product:{select:{sku:true,name:true,origin:true,unit:true}},
+    line:{select:{order:{select:{id:true,code:true,partner:{select:{name:true,address:true}}}}}}},
+  });
+  if(rows.length!==ids.length)throw new BadRequestException('Có dòng ghi sổ đã bị xóa hoặc không tồn tại.');
+  const first=rows[0],direction=first.quantitySigned.gt(0)?'IN':'OUT',order=first.line?.order;
+  const day=(date:Date)=>new Date(+date+25200000).toISOString().slice(0,10);
+  if(rows.some(row=>row.warehouse.id!==first.warehouse.id||row.quantitySigned.gt(0)!==(direction==='IN')||
+   row.line?.order.id!==order?.id||day(row.date)!==day(first.date)))
+   throw new BadRequestException('Các dòng phải cùng kho, loại nhập/xuất, đơn liên kết và ngày ghi sổ.');
+  const byId=new Map(rows.map(row=>[row.id,row]));
+  const details=await this.db.setting.findMany({where:{key:{in:ids.map(id=>'stock-slip-details:'+id)}}});
+  const metadata=new Map(details.map(row=>[row.key,row.value]));
+  return {direction,warehouse:{name:first.warehouse.name,code:first.warehouse.code},date:first.date,
+   orderCode:order?.code??null,partner:order?.partner??null,
+   rows:ids.map(id=>{
+    const row=byId.get(id)!;
+    return {id,reference:row.reference,product:row.product,quantity:row.quantitySigned.abs(),
+     details:metadata.get('stock-slip-details:'+id)??null};
+   })};
+ }
+ async saveSlipDetails(token:string,id:string,input:Record<string,unknown>){
+  const user=await this.authorize(token,'write');
+  const value:Record<string,string>={};
+  for(const [key,limit] of Object.entries({recipient:160,taxCode:40,serial:500,warranty:160})){
+   if(typeof input?.[key]!=='string'||(input[key] as string).trim().length>limit)
+    throw new BadRequestException('Thông tin in phiếu không hợp lệ.');
+   value[key]=(input[key] as string).trim();
+  }
+  return this.db.$transaction(async tx=>{
+   if(!await tx.stockMovement.findUnique({where:{id},select:{id:true}}))throw new BadRequestException('Không tìm thấy dòng ghi sổ.');
+   const key='stock-slip-details:'+id;
+   await tx.setting.upsert({where:{key},create:{key,value},update:{value}});
+   await tx.audit.create({data:{userId:user.id,action:'UPDATE_PRINT_DETAILS',entity:'StockMovement',entityId:id}});
+   return {details:value};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
  async orders(token:string,direction:string,page=1){await this.authorize(token,'write');if(direction!=='IMPORT'&&direction!=='EXPORT'&&direction!=='DOMESTIC')throw new BadRequestException('Invalid direction');if(!Number.isSafeInteger(page)||page<1||page>100000)throw new BadRequestException('Invalid page');return this.db.tradeOrder.findMany({where:{direction,status:{in:['DRAFT','TRANSIT']}},select:{id:true,code:true,lines:{select:{id:true,productId:true,quantity:true,product:{select:{id:true,sku:true,name:true}}}}},orderBy:{createdAt:'desc'},skip:(page-1)*50,take:50});}
  async warehouses(token:string){await this.authorize(token,'read');return this.db.warehouse.findMany({orderBy:{code:'asc'}});}
  async createWarehouse(token:string,input:{code:string;name:string}){const u=await this.authorize(token,'write');if(u.role!=='ADMIN')throw new ForbiddenException();if(typeof input.code!=='string'||typeof input.name!=='string'||!input.code.trim()||!input.name.trim()||input.code.length>100||input.name.length>500)throw new BadRequestException('Invalid warehouse');return this.db.$transaction(async tx=>{const w=await tx.warehouse.create({data:{code:input.code.trim(),name:input.name.trim()}});await tx.audit.create({data:{userId:u.id,action:'CREATE',entity:'Warehouse',entityId:w.id}});return w;});}
@@ -72,6 +139,7 @@ export class InventoryService {
    if(reference&&await tx.stockMovement.findFirst({where:{id:{not:id},reference:reference.trim()},select:{id:true}}))
     throw new BadRequestException('Mã phiếu đã được sử dụng.');
    const movement=reference?await tx.stockMovement.update({where:{id},data:{reference:reference.trim(),quantitySigned:signed}}):await tx.stockMovement.delete({where:{id}});
+   if(!input)await tx.setting.deleteMany({where:{key:'stock-slip-details:'+id}});
    await tx.audit.create({data:{userId:user.id,action:input?'UPDATE_STOCK':'DELETE_STOCK',entity:'StockMovement',entityId:id}});
    return movement;
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});

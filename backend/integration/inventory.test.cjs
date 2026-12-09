@@ -41,6 +41,22 @@ test('import to sale inventory lifecycle',async()=>{
  assert.equal(revised.quantitySigned.toString(),'3');
  assert.equal(revised.unitCost.toString(),'130000');
  const temporary=await move('CI-TEMPORARY','IN','1',line);
+ const template={title:'PHIẾU NHẬP KHO',notes:'Đối chiếu thực nhận',leftSignature:'Người giao',rightSignature:'Thủ kho',
+  columns:['index','item','quantity'],fontSize:11,showLogo:true};
+ assert.deepEqual(await inv.slipTemplate(keeper,'IN'),{template:null});
+ await assert.rejects(inv.slipTemplate(keeper,'IN',template),{status:403});
+ await assert.rejects(inv.slipTemplate(token,'IN',{...template,columns:['item','item']}),{status:400});
+ await inv.slipTemplate(token,'IN',template);
+ assert.equal((await inv.slipTemplate(keeper,'IN')).template.notes,template.notes);
+ assert.deepEqual(await inv.slipTemplate(keeper,'OUT'),{template:null});
+ await assert.rejects(inv.saveSlipDetails(accountant,first.id,{recipient:'Người nhận',taxCode:'',serial:'SN123',warranty:'12 tháng'}),{status:403});
+ await inv.saveSlipDetails(keeper,first.id,{recipient:'Người nhận',taxCode:'',serial:'SN123',warranty:'12 tháng'});
+ const printed=await inv.slipData(keeper,[first.id,temporary.id]);
+ assert.equal(printed.partner.name,'Test partner');
+ assert.equal(printed.rows[0].details.serial,'SN123');
+ assert.equal(printed.rows[0].quantity.toString(),'3');
+ assert.equal(printed.rows[0].unitCost,undefined);
+ assert.equal(printed.rows.length,2);
  await assert.rejects(inv.changeMovement(keeper,first.id),/giao dịch kho sau/);
  await inv.changeMovement(keeper,temporary.id);
  assert.equal(await db.stockMovement.findUnique({where:{id:temporary.id}}),null);
@@ -56,6 +72,8 @@ test('import to sale inventory lifecycle',async()=>{
  const sale=await draft('CI-SALE','DOMESTIC','5','200000');
  await assert.rejects(move('CI-OVERSTOCK','OUT','5',sale.lines[0].id,b.id));
  const out=await move('CI-OUT','OUT','5',sale.lines[0].id);
+ await assert.rejects(inv.slipData(keeper,[first.id,out.id]),/cùng kho/);
+ assert.equal((await inv.slipData(keeper,[out.id])).direction,'OUT');
  assert.equal(out.unitCost.toString(),'130000');
  await trade.complete(token,sale.id,{recognizedAt:new Date().toISOString()});
  const x=(await inv.balances(token,a.id)).find(r=>r.product.id===p.id),y=(await inv.balances(token,b.id)).find(r=>r.product.id===p.id);
