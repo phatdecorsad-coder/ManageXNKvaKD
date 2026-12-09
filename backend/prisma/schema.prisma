@@ -354,6 +354,7 @@ model OfficeAttendance {
  actualOut DateTime?
  breakMinutes Int @default(0)
  paidMinutes Int?
+ overtimeRate Decimal? @db.Decimal(20,2)
  status String @default("OPEN")
  reason String @default("")
  evidence OfficeEvidence[]

@@ -30,12 +30,16 @@ function productData(input: Record<string, unknown>) {
 }
 export class CatalogService {
   constructor(private readonly db: PrismaClient) {}
-  async list(token: string, search = '', page = 1, size = 50, includeImages = true) {
+  async list(token: string, search = '', page = 1, size = 50, includeImages = true, orderDirection?:string) {
     const user=await authorize(this.db,token,'products','read');
+    if(orderDirection){
+      if(!['IMPORT','EXPORT'].includes(orderDirection))throw new BadRequestException('Loại đơn không hợp lệ');
+      if(!['ADMIN','TRADE'].includes(user.role))throw new ForbiddenException();
+    }
     if (!Number.isSafeInteger(page)||page<1||page>100000||!Number.isSafeInteger(size)||size<1||size>100||search.length>200) throw new BadRequestException('Invalid pagination');
     const where: Prisma.ProductWhereInput = search ? {OR:[{sku:{contains:search,mode:'insensitive'}},{name:{contains:search,mode:'insensitive'}},{category:{contains:search,mode:'insensitive'}}]} : {};
     const [items,total] = await this.db.$transaction([this.db.product.findMany({where,orderBy:{sku:'asc'},skip:(page-1)*size,take:size,...(includeImages?{}:{omit:{imageUrl:true}})}),this.db.product.count({where})]);
-    return {items:items.map(p=>{const {purchasePrice,salePrice,...rest}=p;return {...rest,salePrice,...(['ADMIN','DIRECTOR','ACCOUNTANT'].includes(user.role)?{purchasePrice,margin:purchasePrice!=null&&salePrice!=null?salePrice.minus(purchasePrice):null}:{})}}),total,page,size};
+    return {items:items.map(p=>{const {purchasePrice,salePrice,...rest}=p;return {...rest,salePrice,...(orderDirection?{orderPriceVnd:orderDirection==='IMPORT'?purchasePrice:salePrice}:{}),...(['ADMIN','DIRECTOR','ACCOUNTANT'].includes(user.role)?{purchasePrice,margin:purchasePrice!=null&&salePrice!=null?salePrice.minus(purchasePrice):null}:{})}}),total,page,size};
   }
   async image(token:string,id:string){await authorize(this.db,token,'products','read');const p=await this.db.product.findUnique({where:{id},select:{imageUrl:true}});if(!p)throw new BadRequestException('Unknown product');return {image:p.imageUrl?.startsWith('data:image/')?p.imageUrl:null};}
   async saveImage(token:string,id:string,input:Record<string,unknown>){const u=await authorize(this.db,token,'products','write');let imageUrl:string|null=null;if(input.image!==null){if(typeof input.image!=='string'||input.image.length>350000)throw new BadRequestException('Image exceeds limit');const m=/^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/]+={0,2})$/.exec(input.image);if(!m)throw new BadRequestException('Invalid image');const b=Buffer.from(m[2],'base64');if(b.length>262144||!(m[1]==='image/png'?b.subarray(0,8).toString('hex')==='89504e470d0a1a0a':b.subarray(0,3).toString('hex')==='ffd8ff'))throw new BadRequestException('Invalid image');imageUrl=input.image;}return this.db.$transaction(async tx=>{await tx.product.update({where:{id},data:{imageUrl}});await tx.audit.create({data:{userId:u.id,action:'UPDATE_IMAGE',entity:'Product',entityId:id}});return {ok:true};});}

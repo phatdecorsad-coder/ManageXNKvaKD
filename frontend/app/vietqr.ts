@@ -8,3 +8,10 @@ export function vietqr(bin:string,account:string,amount:string,content:string){
  const payload=tlv('00','01')+tlv('01','12')+tlv('38',merchant)+tlv('53','704')+tlv('54',String(Number(amount)))+tlv('58','VN')+tlv('62',tlv('08',content))+'6304';
  return payload+crc16(payload);
 }
+
+export function bankAccountQR(bin:string,account:string){
+ if(!/^9704\d{2}$/.test(bin)||!/^\d{6,34}$/.test(account))throw new Error('Mã BIN hoặc tài khoản không hợp lệ');
+ const merchant=tlv('00','A000000727')+tlv('01',tlv('00',bin)+tlv('01',account))+tlv('02','QRIBFTTA');
+ const payload=tlv('00','01')+tlv('01','11')+tlv('38',merchant)+tlv('53','704')+tlv('58','VN')+'6304';
+ return payload+crc16(payload);
+}

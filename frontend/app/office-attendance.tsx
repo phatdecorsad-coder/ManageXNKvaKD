@@ -6,9 +6,9 @@ import {officeExport,type OfficeFormat} from './office-export';
 type Member={id:string;manager?:boolean;isSelf?:boolean;employeeName:string;employeeCode:string;approved:boolean};
 type Shift={id:string;breakMinutes:number;membershipId:string;startsAt:string;endsAt:string;location:{name:string}};
 type Evidence={id:string;kind:string;latitude:number;longitude:number;accuracy:number};
-type Attendance={id:string;shiftId:string|null;breakMinutes:number;plannedEnd?:string|null;shift?:{endsAt:string}|null;membershipId:string;actualIn:string;actualOut:string|null;paidMinutes:number|null;status:string;reason:string;membership:{employeeName:string;employeeCode:string};evidence:Evidence[];canEdit:boolean;canGrantEdit:boolean;editGrantActive:boolean};
+type Attendance={id:string;shiftId:string|null;breakMinutes:number;plannedEnd?:string|null;shift?:{endsAt:string}|null;membershipId:string;actualIn:string;actualOut:string|null;paidMinutes:number|null;overtimeRate:string|null;status:string;reason:string;membership:{employeeName:string;employeeCode:string};evidence:Evidence[];canEdit:boolean;canGrantEdit:boolean;editGrantActive:boolean};
 type ReportRow=Pick<Attendance,'actualIn'|'actualOut'|'breakMinutes'|'paidMinutes'|'status'|'reason'|'membership'>;
-type EditForm={id:string;name:string;mode:'edit'|'grant';actualIn:string;actualOut:string;breakMinutes:string;reason:string;oneTime:boolean};
+type EditForm={id:string;name:string;mode:'edit'|'grant';actualIn:string;actualOut:string;breakMinutes:string;reason:string;oneTime:boolean;overtimeRate?:string};
 const dateInput=(value:string|null)=>value?new Date(Date.parse(value)+25200000).toISOString().slice(0,19):'';
 const vnDay=()=>new Date(Date.now()+25200000).toISOString().slice(0,10);
 const fmt=(s:string|null)=>s?new Date(s).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}):'';
@@ -55,7 +55,7 @@ export default function OfficeAttendance({token,departmentId,departmentName,memb
   E('');T('');
   setEditing({id:row.id,name:row.membership.employeeName,mode,actualIn:dateInput(row.actualIn),
    actualOut:dateInput(row.actualOut),breakMinutes:String(row.breakMinutes),reason:'',
-   oneTime:!canApprove&&row.editGrantActive});
+   oneTime:!canApprove&&row.editGrantActive,overtimeRate:row.overtimeRate??undefined});
  }
  async function exportAttendance(format:OfficeFormat){
   if(exporting)return;
@@ -85,11 +85,34 @@ export default function OfficeAttendance({token,departmentId,departmentName,memb
   const action='office/attendance/'+encodeURIComponent(editing.id);
   const body=editing.mode==='grant'?{reason:editing.reason}:{
    reason:editing.reason,actualIn:editing.actualIn+'+07:00',actualOut:editing.actualOut+'+07:00',
-   breakMinutes:Number(editing.breakMinutes),
+   breakMinutes:Number(editing.breakMinutes),...(editing.overtimeRate!==undefined?{overtimeRate:editing.overtimeRate}:{}),
   };
   void run(async()=>{
    await request(action+(editing.mode==='grant'?'/edit-grant':'/edit'),token,body,'POST',true);
    setEditing(null);
+  });
+ }
+ const [supplement,setSupplement]=useState<'regular'|'overtime'|null>(null);
+ const emptyEntry={membershipId:'',actualIn:'',actualOut:'',breakMinutes:'0',reason:'',overtimeRate:''};
+ const [entry,setEntry]=useState(emptyEntry),[defaultRate,setDefaultRate]=useState('');
+ const ratePath='office/departments/'+encodeURIComponent(departmentId)+'/overtime-rate';
+ useEffect(()=>{
+  let active=true;
+  request<{rate:string}>(ratePath,token).then(v=>{if(active)setDefaultRate(v.rate)}).catch(e=>{if(active)E(e.message)});
+  return()=>{active=false};
+ },[ratePath,token]);
+ function startSupplement(kind:'regular'|'overtime'){
+  E('');T('');setEntry({...emptyEntry,membershipId:own[0]?.id??'',overtimeRate:kind==='overtime'?defaultRate:''});setSupplement(kind);
+ }
+ function saveSupplement(e:React.FormEvent){
+  e.preventDefault();
+  void run(async()=>{
+   const overtime=supplement==='overtime';
+   await request('office/attendance/supplement',token,{
+    ...entry,actualIn:entry.actualIn+'+07:00',actualOut:entry.actualOut+'+07:00',
+    breakMinutes:Number(entry.breakMinutes),overtime,...(!overtime?{overtimeRate:undefined}:{}),
+   },'POST',true);
+   M(entry.actualIn.slice(0,7));setSupplement(null);
   });
  }
  const open=rows.find(r=>r.membershipId===member&&!r.actualOut);const currentShift=shifts.filter(s=>s.membershipId===member&&Date.parse(s.endsAt)>now&&!rows.some(r=>r.shiftId===s.id))
@@ -103,6 +126,28 @@ export default function OfficeAttendance({token,departmentId,departmentName,memb
  {cameraBusy&&<p role="status">Đang kiểm tra vị trí và giờ chấm công…</p>}
  {check&&<p role="status">{check.locationVerified?'Đúng khu vực chấm công':'Đã lấy GPS · ca chưa có bán kính hoặc ngoài lịch'} · {timing[check.time]}</p>}
  {!outId&&<label>Lý do (bắt buộc khi đi muộn hoặc ngoài lịch)<textarea value={reason} onChange={e=>N(e.target.value)} maxLength={1000}/></label>}<button disabled={busy||cameraBusy||!photo||!gps||!check||!member||loading||(check.needsReason&&!reason.trim())} onClick={()=>void run(()=>outId?request('office/attendance/'+outId+'/check-out',token,{photo,...gps},'POST',true):request('office/attendance/check-in',token,{membershipId:member,shiftId:check?.shiftId||null,photo,...gps,reason,breakMinutes:Number(rest),plannedEnd:planned},'POST',true),true)}>{busy?'Đang xử lý…':outId?'Check-out':'Check-in'}</button></div></div>}
+ {canApprove&&<button type="button" onClick={()=>startSupplement('regular')}>Chấm công bổ sung</button>}
+ {(canApprove||own.length>0)&&<button type="button" onClick={()=>startSupplement('overtime')}>Chấm công ngoài hành chính</button>}
+ {admin&&<details><summary>Thiết lập đơn giá ngoài giờ</summary><form onSubmit={e=>{
+  e.preventDefault();void run(()=>request(ratePath,token,{rate:defaultRate},'PUT',true));
+ }}>
+  <label>Đơn giá ngoài giờ mặc định (VNĐ/giờ)<input type="number" min="0.01" step="0.01" value={defaultRate} onChange={e=>setDefaultRate(e.target.value)}/></label>
+  <button disabled={busy}>Lưu đơn giá</button>
+ </form></details>}
+ {supplement&&<CatalogDialog title={supplement==='overtime'?'Chấm công ngoài hành chính':'Chấm công bổ sung'} busy={busy} onClose={()=>setSupplement(null)}>
+  <form onSubmit={saveSupplement}>
+   {error&&<p role="alert">{error}</p>}
+   <label>Nhân viên<select required value={entry.membershipId} onChange={e=>setEntry({...entry,membershipId:e.target.value})}>
+    <option value="">Chọn nhân viên</option>{(canApprove?members.filter(m=>m.approved):own).map(m=><option key={m.id} value={m.id}>{m.employeeName}</option>)}
+   </select></label>
+   <label>Giờ vào (giờ Việt Nam)<input type="datetime-local" required value={entry.actualIn} onChange={e=>setEntry({...entry,actualIn:e.target.value})}/></label>
+   <label>Giờ ra (giờ Việt Nam)<input type="datetime-local" required value={entry.actualOut} onChange={e=>setEntry({...entry,actualOut:e.target.value})}/></label>
+   <label>Nghỉ (phút)<input type="number" required min="0" step="1" value={entry.breakMinutes} onChange={e=>setEntry({...entry,breakMinutes:e.target.value})}/></label>
+   {supplement==='overtime'&&<label>Đơn giá ngoài giờ (VNĐ/giờ)<input type="number" min="0.01" step="0.01" value={entry.overtimeRate} required={!defaultRate} onChange={e=>setEntry({...entry,overtimeRate:e.target.value})}/></label>}
+   <label>Lý do<textarea required maxLength={1000} value={entry.reason} onChange={e=>setEntry({...entry,reason:e.target.value})}/></label>
+   <button disabled={busy}>Gửi chờ duyệt</button>
+  </form>
+ </CatalogDialog>}
  <h3>Bảng chấm công tháng</h3>
  <label>Tháng<input type="month" value={month} disabled={exporting} onChange={e=>{if(e.target.value)M(e.target.value)}}/></label>
  <button onClick={()=>V(v=>v+1)}>Làm mới / thử lại</button>
@@ -112,7 +157,8 @@ export default function OfficeAttendance({token,departmentId,departmentName,memb
  </select></label>
  {(['xlsx','docx','pdf'] as const).map(format=><button key={format} type="button" disabled={busy||loading||exporting}
   onClick={()=>void exportAttendance(format)}>Xuất phiếu chấm công {format.toUpperCase()}</button>)}
- {loading?<p>Đang tải…</p>:<><p>{rows.length} bản ghi · Giờ đã duyệt: {rows.reduce((n,r)=>n+(r.status==='APPROVED'?(r.paidMinutes??0):0),0)/60}</p><div className="table-scroll"><table><thead><tr>{['Nhân viên','Giờ vào','Giờ ra','Nghỉ (phút)','Phút công','Trạng thái','GPS','Thao tác'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.slice((page-1)*10,page*10).map(r=><tr key={r.id}><td>{onViewProfile?<button type="button" onClick={()=>onViewProfile(r.membershipId)}>{r.membership.employeeName}</button>:r.membership.employeeName}</td><td>{fmt(r.actualIn)}</td><td>{fmt(r.actualOut)}</td><td>{r.breakMinutes}</td><td>{r.status==='APPROVED'?r.paidMinutes:'—'}</td><td>{labels[r.status]??r.status}<br/>{r.reason}</td><td>{r.evidence.map(e=><span key={e.id}><a href={'https://www.google.com/maps?q='+e.latitude+','+e.longitude} target="_blank" rel="noopener noreferrer">{e.kind} GPS </a><button disabled={busy} onClick={()=>void run(async()=>{const v=await request<{photo:string}>('office/evidence/'+e.id,token);VP(v.photo)})}>Xem ảnh</button></span>)}</td><td>{canApprove&&r.status==='PENDING'&&<>{[true,false].map(approved=><button key={String(approved)} disabled={busy} onClick={()=>{const why=window.prompt('Lý do '+(approved?'duyệt':'từ chối'));if(why?.trim())void run(()=>request('office/attendance/'+r.id+'/approve',token,{approved,reason:why}))}}>{approved?'Duyệt':'Từ chối'}</button>)}</>}
+ {loading?<p>Đang tải…</p>:<><p>{rows.length} bản ghi · Giờ đã duyệt: {rows.reduce((n,r)=>n+(r.status==='APPROVED'?(r.paidMinutes??0):0),0)/60}</p><div className="table-scroll"><table><thead><tr>{['Nhân viên','Giờ vào','Giờ ra','Nghỉ (phút)','Phút công','Trạng thái','GPS','Thao tác'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.slice((page-1)*10,page*10).map(r=><tr key={r.id}><td>{onViewProfile?<button type="button" onClick={()=>onViewProfile(r.membershipId)}>{r.membership.employeeName}</button>:r.membership.employeeName}</td><td>{fmt(r.actualIn)}</td><td>{fmt(r.actualOut)}</td><td>{r.breakMinutes}</td><td>{r.status==='APPROVED'?r.paidMinutes:'—'}</td><td>{labels[r.status]??r.status}<br/>{r.reason}{r.overtimeRate!=null&&<><br/>Ngoài hành chính · {Number(r.overtimeRate).toLocaleString('vi-VN')} đ/giờ
+ {r.paidMinutes!==null&&<> · {(Number(r.overtimeRate)*r.paidMinutes/60).toLocaleString('vi-VN',{maximumFractionDigits:2})} đ</>}</>}</td><td>{r.evidence.map(e=><span key={e.id}><a href={'https://www.google.com/maps?q='+e.latitude+','+e.longitude} target="_blank" rel="noopener noreferrer">{e.kind} GPS </a><button disabled={busy} onClick={()=>void run(async()=>{const v=await request<{photo:string}>('office/evidence/'+e.id,token);VP(v.photo)})}>Xem ảnh</button></span>)}</td><td>{canApprove&&(admin||r.overtimeRate==null)&&r.status==='PENDING'&&<>{[true,false].map(approved=><button key={String(approved)} disabled={busy} onClick={()=>{const why=window.prompt('Lý do '+(approved?'duyệt':'từ chối'));if(why?.trim())void run(()=>request('office/attendance/'+r.id+'/approve',token,{approved,reason:why},'POST',true))}}>{approved?'Duyệt':'Từ chối'}</button>)}</>}
  {r.canEdit&&<button type="button" disabled={busy} onClick={()=>edit(r,'edit')}>Sửa chấm công</button>}
  {r.canGrantEdit&&<button type="button" disabled={busy} onClick={()=>edit(r,'grant')}>Cho phép sửa 1 lần</button>}
  {r.editGrantActive&&<small> Đã cấp 1 lượt sửa</small>}
@@ -128,6 +174,7 @@ export default function OfficeAttendance({token,departmentId,departmentName,memb
      onChange={e=>setEditing({...editing,actualOut:e.target.value})}/></label>
     <label>Nghỉ (phút)<input required type="number" min="0" max="1440" step="1" value={editing.breakMinutes} disabled={busy}
      onChange={e=>setEditing({...editing,breakMinutes:e.target.value})}/></label>
+    {editing.overtimeRate!==undefined&&<label>Đơn giá ngoài giờ (VNĐ/giờ)<input type="number" required min="0.01" step="0.01" value={editing.overtimeRate} onChange={e=>setEditing({...editing,overtimeRate:e.target.value})}/></label>}
     <p>Bản ghi sẽ chuyển về Chờ duyệt sau khi lưu.{editing.oneTime?' Lưu thành công sẽ dùng hết lượt sửa.':''}</p>
    </>:<p>Nhân viên có thể lưu chỉnh sửa đúng một lần cho bản ghi này.</p>}
    <label>Lý do<textarea required maxLength={1000} value={editing.reason} disabled={busy} onChange={e=>setEditing({...editing,reason:e.target.value})}/></label>

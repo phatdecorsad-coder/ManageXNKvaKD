@@ -80,8 +80,7 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  await employeeEdit.getByRole('button',{name:'Lưu chỉnh sửa'}).click();
  await expect(employeeEdit).toHaveCount(0);
  await expect(employeePage.getByRole('button',{name:'Sửa chấm công',exact:true})).toHaveCount(0);
- const employeeNav=employeePage.getByRole('navigation',{name:'Chức năng văn phòng'});
- await employeeNav.getByRole('combobox').selectOption('profile');
+ await employeePage.getByRole('button',{name:'Hồ sơ cá nhân',exact:true}).click();
  await employeePage.getByLabel('Giới thiệu bản thân').fill('Hồ sơ kiểm thử');
  await employeePage.getByLabel(/Trang web cá nhân/).fill('https://example.invalid/profile');
  const png=await employeePage.evaluate(()=>{
@@ -103,6 +102,7 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  await employeePage.getByLabel('Chủ tài khoản',{exact:true}).fill('NGUYEN THI MAI');
  await employeePage.getByRole('button',{name:'Lưu thông tin ngân hàng',exact:true}).click();
  await expect(employeePage.getByText('Đã lưu thông tin ngân hàng')).toBeVisible();
+ await expect(employeePage.getByAltText('Mã VietQR tài khoản ngân hàng')).toBeVisible();
  const qrLink=await employeePage.getByRole('link',{name:'Mở bảng chấm công của nhân viên'}).getAttribute('href');
  expect(new URL(qrLink).searchParams.get('attendance')).toBe(member.id);
  const attendancePage=await page.context().newPage();
