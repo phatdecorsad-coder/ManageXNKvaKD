@@ -84,9 +84,15 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  await employeeNav.getByRole('combobox').selectOption('profile');
  await employeePage.getByLabel('Giới thiệu bản thân').fill('Hồ sơ kiểm thử');
  await employeePage.getByLabel(/Trang web cá nhân/).fill('https://example.invalid/profile');
+ const png=await employeePage.evaluate(()=>{
+  const canvas=document.createElement('canvas');
+  canvas.width=20;canvas.height=20;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#17456d';ctx.fillRect(0,0,20,20);
+  return canvas.toDataURL('image/png').split(',')[1];
+ });
  await employeePage.getByLabel('Ảnh đại diện',{exact:true}).setInputFiles({
-  name:'avatar.png',mimeType:'image/png',
-  buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=','base64'),
+  name:'avatar.png',mimeType:'image/png',buffer:Buffer.from(png,'base64'),
  });
  await expect(employeePage.getByAltText('Ảnh đại diện xem trước')).toBeVisible();
  await employeePage.getByRole('button',{name:'Lưu hồ sơ',exact:true}).click();
