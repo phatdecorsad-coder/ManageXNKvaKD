@@ -24,6 +24,58 @@ export class InventoryService {
  async orders(token:string,direction:string,page=1){await this.authorize(token,'write');if(direction!=='IMPORT'&&direction!=='EXPORT'&&direction!=='DOMESTIC')throw new BadRequestException('Invalid direction');if(!Number.isSafeInteger(page)||page<1||page>100000)throw new BadRequestException('Invalid page');return this.db.tradeOrder.findMany({where:{direction,status:{in:['DRAFT','TRANSIT']}},select:{id:true,code:true,lines:{select:{id:true,productId:true,quantity:true,product:{select:{id:true,sku:true,name:true}}}}},orderBy:{createdAt:'desc'},skip:(page-1)*50,take:50});}
  async warehouses(token:string){await this.authorize(token,'read');return this.db.warehouse.findMany({orderBy:{code:'asc'}});}
  async createWarehouse(token:string,input:{code:string;name:string}){const u=await this.authorize(token,'write');if(u.role!=='ADMIN')throw new ForbiddenException();if(typeof input.code!=='string'||typeof input.name!=='string'||!input.code.trim()||!input.name.trim()||input.code.length>100||input.name.length>500)throw new BadRequestException('Invalid warehouse');return this.db.$transaction(async tx=>{const w=await tx.warehouse.create({data:{code:input.code.trim(),name:input.name.trim()}});await tx.audit.create({data:{userId:u.id,action:'CREATE',entity:'Warehouse',entityId:w.id}});return w;});}
+ async changeWarehouse(token:string,id:string,input?:{code:string;name:string}) {
+  const user=await this.authorize(token,'write');
+  const code=input?.code, name=input?.name;
+  if(input!==undefined&&(typeof code!=='string'||typeof name!=='string'||!code.trim()||!name.trim()||code.trim().length>100||name.trim().length>500))
+   throw new BadRequestException('Mã kho hoặc tên kho không hợp lệ.');
+  return this.db.$transaction(async tx=>{
+   if(!await tx.warehouse.findUnique({where:{id}})) throw new BadRequestException('Không tìm thấy kho.');
+   if(input===undefined&&await tx.stockMovement.count({where:{warehouseId:id}}))
+    throw new BadRequestException('Kho đã có lịch sử nhập xuất nên không thể xóa.');
+   if(code&&await tx.warehouse.findFirst({where:{id:{not:id},code:{equals:code.trim(),mode:'insensitive'}}}))
+    throw new BadRequestException('Mã kho đã được sử dụng.');
+   const warehouse=code&&name?await tx.warehouse.update({where:{id},data:{code:code.trim(),name:name.trim()}}):await tx.warehouse.delete({where:{id}});
+   await tx.audit.create({data:{userId:user.id,action:input?'UPDATE':'DELETE',entity:'Warehouse',entityId:id}});
+   return warehouse;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
+ async changeMovement(token:string,id:string,input?:{reference:string;quantity:string}) {
+  const user=await this.authorize(token,'write');
+  const reference=input?.reference;
+  if(input!==undefined&&(typeof reference!=='string'||!reference.trim()||reference.trim().length>100))
+   throw new BadRequestException('Mã phiếu không hợp lệ.');
+  const quantity=input===undefined?zero:positive(input.quantity,4);
+  return this.db.$transaction(async tx=>{
+   const m=await tx.stockMovement.findUnique({where:{id},include:{line:{include:{order:true}}}});
+   if(!m) throw new BadRequestException('Không tìm thấy phiếu kho.');
+   if(!await tx.audit.findFirst({where:{entity:'StockMovement',entityId:id,action:'POST_STOCK'},select:{id:true}}))
+    throw new BadRequestException('Chỉ sửa hoặc xóa phiếu ghi sổ trực tiếp. Phiếu chuyển kho, kiểm kê và nhập Excel có quy trình riêng.');
+   if(!m.line&&user.role!=='ADMIN') throw new ForbiddenException();
+   if(m.line&&['COMPLETED','CANCELLED'].includes(m.line.order.status))
+    throw new BadRequestException('Đơn liên kết đã hoàn tất hoặc đã hủy.');
+   await periodGuard(tx,monthOf(m.date));
+   const signed=m.quantitySigned.gt(0)?quantity:quantity.neg();
+   if(!signed.eq(m.quantitySigned)){
+    const scope={warehouseId:m.warehouseId,productId:m.productId,id:{not:id}};
+    if(await tx.stockMovement.findFirst({where:{...scope,date:{gte:m.date}},select:{id:true}}))
+     throw new BadRequestException('Đã có giao dịch kho sau phiếu này. Hãy dùng kiểm kê và điều chỉnh tồn.');
+    const prior=await tx.stockMovement.aggregate({where:scope,_sum:{quantitySigned:true}});
+    if((prior._sum.quantitySigned??zero).plus(signed).lt(0))
+     throw new BadRequestException('Thao tác sẽ làm tồn kho âm.');
+    if(m.line){
+     const other=await tx.stockMovement.aggregate({where:{lineId:m.line.id,id:{not:id}},_sum:{quantitySigned:true}});
+     if((other._sum.quantitySigned??zero).abs().plus(quantity).gt(m.line.quantity))
+      throw new BadRequestException('Số lượng vượt mức còn lại của dòng đơn hàng.');
+    }
+   }
+   if(reference&&await tx.stockMovement.findFirst({where:{id:{not:id},reference:reference.trim()},select:{id:true}}))
+    throw new BadRequestException('Mã phiếu đã được sử dụng.');
+   const movement=reference?await tx.stockMovement.update({where:{id},data:{reference:reference.trim(),quantitySigned:signed}}):await tx.stockMovement.delete({where:{id}});
+   await tx.audit.create({data:{userId:user.id,action:input?'UPDATE_STOCK':'DELETE_STOCK',entity:'StockMovement',entityId:id}});
+   return movement;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
  async importOpening(token:string,input:unknown){
  const u=await this.authorize(token,'write');if(u.role!=='ADMIN')throw new ForbiddenException();
  if(!Array.isArray(input)||input.length<1||input.length>100)throw new BadRequestException('Import 1–100 rows');

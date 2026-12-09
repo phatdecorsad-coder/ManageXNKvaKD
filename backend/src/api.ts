@@ -146,6 +146,10 @@ export class ApiController {
  @Post('warehouses/import') async importWarehouses(@Headers('authorization') h:string,@Body() b:unknown){return inventory.importWarehouses(await checkedToken(h),b);}
  @Post('inventory/opening/import') async importOpening(@Headers('authorization') h:string,@Body() b:unknown){return inventory.importOpening(await checkedToken(h),b);}
  @Post('warehouses') async createWarehouse(@Headers('authorization') h:string,@Body() b:{code:string;name:string}){return inventory.createWarehouse(await checkedToken(h),b);}
+ @Put('warehouses/:id') async updateWarehouse(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:NonNullable<Parameters<InventoryService['changeWarehouse']>[2]>){return inventory.changeWarehouse(await checkedToken(h),id,b??{} as typeof b);}
+ @Delete('warehouses/:id') async deleteWarehouse(@Headers('authorization') h:string,@Param('id') id:string){return inventory.changeWarehouse(await checkedToken(h),id);}
+ @Put('stock-movements/:id') async updateStockMovement(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:NonNullable<Parameters<InventoryService['changeMovement']>[2]>){return inventory.changeMovement(await checkedToken(h),id,b??{} as typeof b);}
+ @Delete('stock-movements/:id') async deleteStockMovement(@Headers('authorization') h:string,@Param('id') id:string){return inventory.changeMovement(await checkedToken(h),id);}
  @Get('inventory/:warehouse/movements') async movements(@Headers('authorization') h:string,@Param('warehouse') w:string,@Query('page') p='1'){return inventory.movements(await checkedToken(h),w,Number(p));}
  @Get('inventory/:warehouse') async stock(@Headers('authorization') h:string,@Param('warehouse') w:string){return inventory.balances(await checkedToken(h),w);}
  @Post('inventory/reconcile') async reconcile(@Headers('authorization') h:string,@Body() b:Parameters<InventoryService['reconcile']>[1]){return inventory.reconcile(await checkedToken(h),b);}
