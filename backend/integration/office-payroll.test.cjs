@@ -13,7 +13,7 @@ test('office payroll lifecycle on isolated CI database',async()=>{
  const hash=hashPassword('CI-office-test-password');
  const admin=await db.user.create({data:{email:'payroll-admin@example.invalid',passwordHash:hash,role:'ADMIN'}});
  const employee=await db.user.create({data:{email:'payroll-worker@example.invalid',passwordHash:hash,role:'SALES'}});
- const accountant=await db.user.create({data:{email:'payroll-accountant@example.invalid',passwordHash:hash,role:'ACCOUNTANT'}});
+ const accountant=await db.user.create({data:{email:'payroll-bulk-export@example.invalid',passwordHash:hash,role:'ACCOUNTANT'}});
  const a=issueSession(admin.id),e=issueSession(employee.id),accounting=issueSession(accountant.id);
  const dept=await office.saveDepartment(a,{code:'CI-PAYROLL',name:'CI Payroll',active:true});
  const m=await office.saveMember(a,{departmentId:dept.id,userId:employee.id,employeeCode:'001',employeeName:'CI Worker',approved:true,manager:false,hourlyRate:'32000'});
