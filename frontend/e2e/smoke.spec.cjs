@@ -214,3 +214,56 @@ test('warehouse slip uses posted stock and allows admin to save a template',asyn
  await page.getByRole('button',{name:'In phiếu / PDF',exact:true}).first().click();
  await expect(page.getByRole('heading',{name:'PHIẾU KIỂM THỬ'})).toBeVisible();
 });
+
+test('admin edits a quotation and exports the original workbook layout',async({page,request})=>{
+ const {Workbook}=require('exceljs');
+ const api='http://127.0.0.1:3001/api/';
+ const email='browser-ci@example.invalid',password='Browser-CI-password-123';
+ const login=await request.post(api+'auth/login',{data:{email,password}});
+ expect(login.ok()).toBeTruthy();
+ const {token}=await login.json();
+ async function write(path,data,method='POST'){
+  const response=await request.fetch(api+path,{method,data,headers:{Authorization:'Bearer '+token}});
+  expect(response.ok(),await response.text()).toBeTruthy();
+  return response.json();
+ }
+ const product=await write('products',{sku:'BG-CI-01',name:'Thiết bị điện mặt trời',unit:'Bộ'});
+ const partner=await write('partners',{code:'BG-CI-P',name:'Khách báo giá test',supplier:false,customer:true});
+ const order=await write('orders',{code:'BG-CI',direction:'DOMESTIC',partnerId:partner.id,currency:'VND',exchangeRate:'1',
+  lines:Array.from({length:17},()=>({productId:product.id,quantity:'2',unitPrice:'100000',discountVnd:'10000'})),
+ });
+ await write('orders/'+order.id+'/financials',{orderTaxRate:'10',otherCharges:[{name:'Giao hàng',amountVnd:'10000'}]},'PUT');
+ await page.goto('http://127.0.0.1:3000');
+ await page.getByLabel('Email').fill(email);
+ await page.getByLabel('Mật khẩu',{exact:true}).fill(password);
+ await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+ await page.getByRole('button',{name:'Bán hàng nội địa',exact:true}).click();
+ const row=page.getByRole('row',{name:/BG-CI.*Khách báo giá test/});
+ await row.getByLabel('Thao tác với đơn BG-CI',{exact:true}).click();
+ await row.getByRole('button',{name:'In báo giá'}).click();
+ const dialog=page.getByRole('dialog',{name:'Báo giá điện năng lượng mặt trời'});
+ await dialog.getByLabel('Người báo giá',{exact:true}).fill('Nhân viên kiểm thử');
+ await dialog.getByRole('button',{name:'Lưu dữ liệu báo giá'}).click();
+ await expect(dialog.getByText('Đã lưu dữ liệu báo giá.')).toBeVisible();
+ const downloading=page.waitForEvent('download',{timeout:12000});
+ await dialog.getByRole('button',{name:'Tải báo giá Excel'}).click();
+ const download=await downloading;
+ expect(download.suggestedFilename()).toBe('Bao-gia-BG-CI.xlsx');
+ const book=new Workbook();
+ await book.xlsx.readFile(await download.path());
+ expect(book.worksheets.map(sheet=>sheet.name)).toEqual(['Báo giá']);
+ const sheet=book.worksheets[0];
+ expect(sheet.getCell('H12').value).toBe('Nhân viên kiểm thử');
+ expect(sheet.getCell('B34').value).toBe('BG-CI-01');
+ expect(sheet.getCell('I41').value).toBe(3564000);
+ expect(sheet.pageSetup.printArea).toBe('A1:I53');
+ expect(sheet.getImages()).toHaveLength(1);
+ const opened=page.waitForEvent('popup');
+ await dialog.getByRole('button',{name:'In / Lưu PDF'}).click();
+ const popup=await opened;
+ await expect(popup.getByText('Nhân viên kiểm thử',{exact:true})).toBeVisible();
+ const pdf=await popup.pdf({preferCSSPageSize:true,printBackground:true});
+ expect(pdf.subarray(0,5).toString()).toBe('%PDF-');
+ await popup.close();
+
+});

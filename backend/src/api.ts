@@ -149,6 +149,8 @@ export class ApiController {
  @Post('partners/import') async importPartners(@Headers('authorization') h:string,@Body() b:unknown){return trade.importPartners(await checkedToken(h),b);}
  @Post('partners') async createPartner(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return trade.savePartner(await checkedToken(h),b);}
  @Put('partners/:id') async updatePartner(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.savePartner(await checkedToken(h),b,id);}
+ @Get('orders/:id/quotation') async quotation(@Headers('authorization') h:string,@Param('id') id:string){return trade.quotation(await checkedToken(h),id);}
+ @Put('orders/:id/quotation') async saveQuotation(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.quotation(await checkedToken(h),id,b??{});}
  @Get('orders') async orders(@Headers('authorization') h:string,@Query('direction') d:Direction,@Query('page') p='1'){return trade.listOrders(await checkedToken(h),d,Number(p));}
  @Post('orders') async createOrder(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return trade.createDraft(await checkedToken(h),b);}
  @Put('orders/:id/financials') async updateOrderFinancials(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.updateFinancials(await checkedToken(h),id,b);}

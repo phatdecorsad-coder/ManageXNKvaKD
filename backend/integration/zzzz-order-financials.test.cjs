@@ -38,6 +38,25 @@ test('order financials respect permissions, debt, customs and profit', async () 
       {productId: product.id, quantity: '1', unitPrice: '100.01', discountVnd: '0.99'},
     ]};
     const sale = await trade.createDraft(admin, domestic);
+    const originalQuote=await trade.quotation(admin,sale.id);
+    assert.equal(originalQuote.fields,null);
+    assert.equal(originalQuote.grossTotal.toString(),'100.01');
+    assert.equal(originalQuote.discountTotal.toString(),'0.99');
+    assert.equal(Object.hasOwn(originalQuote.lines[0].product,'purchasePrice'),false);
+    assert.equal((await trade.quotation(forbidden[0],sale.id)).code,sale.code);
+    await assert.rejects(trade.quotation(forbidden[0],sale.id,{}),{status:403});
+    await assert.rejects(trade.quotation(forbidden[0],exportOrder.id),{status:403});
+    const fields=Object.fromEntries(['companyName','taxCode','companyAddress','companyContact','title','customer','address',
+      'contact','code','date','staff','phone','validity','configuration','section','intro','serviceLife','notes','about',
+      'terms','signature','customerSignature','panelCount','watts','sunHours','efficiency'].map(key=>[key,'']));
+    Object.assign(fields,{companyName:'PHAT DECORS',title:'Báo giá điện mặt trời',code:'BG-CI',date:'2026-12-09',
+      panelCount:'20',watts:'630',sunHours:'4.5',efficiency:'90',lines:[{id:originalQuote.lines[0].id,description:'Model thử',manufacturer:'Hãng thử'}]});
+    await trade.quotation(admin,sale.id,fields);
+    const editedQuote=await trade.quotation(forbidden[0],sale.id);
+    assert.equal(editedQuote.fields.code,'BG-CI');
+    assert.equal(editedQuote.fields.lines[0].description,'Model thử');
+    assert.equal(editedQuote.totals.payableTotal.toString(),'99.02');
+    assert.equal(editedQuote.code,sale.code);
     assert.equal(imported.totals.payableTotal.toFixed(2), '99.02');
     assert.deepEqual(imported.otherCharges, []);
 
