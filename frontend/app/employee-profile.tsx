@@ -37,30 +37,32 @@ function AttendanceQR({departmentId,memberId}:{departmentId:string;memberId:stri
  </div>;
 }
 
-export function MemberProfile({token,departmentId,memberId,onClose}:{token:string;departmentId:string;memberId:string;onClose:()=>void}){
- const [data,setData]=useState<{member:Member;profile:Profile}|null>(null);
+export function MemberProfile({token,departmentId,memberId,accountId,onClose}:{token:string;departmentId?:string;memberId?:string;accountId?:string;onClose:()=>void}){
+ const [data,setData]=useState<{member:Omit<Member,'department'>&{department:Member['department']|null;departmentId?:string};profile:Profile}|null>(null);
  const [error,setError]=useState(''),[zoom,setZoom]=useState(false);
  useEffect(()=>{
   let active=true;
-  request<typeof data>('office/departments/'+encodeURIComponent(departmentId)+'/member-profiles/'+encodeURIComponent(memberId),token)
+  const path=accountId?'office/account-profiles/'+encodeURIComponent(accountId):
+   'office/departments/'+encodeURIComponent(departmentId??'')+'/member-profiles/'+encodeURIComponent(memberId??'');
+  request<typeof data>(path,token)
    .then(value=>{if(active)setData(value)}).catch(e=>{if(active)setError(e.message)});
   return()=>{active=false};
- },[token,departmentId,memberId]);
+ },[token,departmentId,memberId,accountId]);
  const links=data?data.profile.links??(data.profile.link?[data.profile.link]:[]):[];
  return <CatalogDialog title={data?.member.employeeName??'Hồ sơ nhân viên'} busy={false} onClose={onClose}>
   {error?<p role="alert">{error}</p>:!data?<p>Đang tải hồ sơ…</p>:<>
-   <p>{data.member.employeeCode} · {data.member.department.name}</p>
+   {data.member.department&&<p>{data.member.employeeCode} · {data.member.department.name}</p>}
    {data.profile.avatar&&<button type="button" aria-label={zoom?'Thu nhỏ ảnh đại diện':'Phóng to ảnh đại diện'} onClick={()=>setZoom(v=>!v)} style={{padding:0,background:'transparent'}}>
     <img src={data.profile.avatar} alt={'Ảnh đại diện của '+data.member.employeeName} style={{display:'block',width:zoom?'min(75vw, 520px)':200,maxWidth:'100%',maxHeight:'65vh',objectFit:'contain'}}/>
    </button>}
    {data.profile.bio&&<p style={{whiteSpace:'pre-wrap'}}>{data.profile.bio}</p>}
    {links.length>0&&<ul>{links.map(url=><li key={url}><a href={url} target="_blank" rel="noopener noreferrer">{url}</a></li>)}</ul>}
-   <AttendanceQR departmentId={departmentId} memberId={memberId}/>
+   {(departmentId||data.member.departmentId)&&data.member.id&&<AttendanceQR departmentId={departmentId??data.member.departmentId!} memberId={data.member.id}/>}
   </>}
  </CatalogDialog>;
 }
 
-export default function EmployeeProfile({token,bankAllowed,attendanceAllowed}:{token:string;bankAllowed:boolean;attendanceAllowed:boolean}){
+export default function EmployeeProfile({token,bankAllowed,attendanceAllowed,onSaved}:{token:string;bankAllowed:boolean;attendanceAllowed:boolean;onSaved?:()=>void}){
  const [data,setData]=useState<OwnProfile|null>(null),[draft,setDraft]=useState(draftOf({})),[memberId,setMemberId]=useState('');
  const [busy,setBusy]=useState(false),[uploading,setUploading]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  useEffect(()=>{
@@ -75,7 +77,7 @@ export default function EmployeeProfile({token,bankAllowed,attendanceAllowed}:{t
   setBusy(true);setError('');setNotice('');
   try{
    await request('office/me/profile',token,{...draft,links:draft.links.split(/\r?\n/).map(v=>v.trim()).filter(Boolean)},'POST',true);
-   setNotice('Đã lưu hồ sơ.');
+   setNotice('Đã lưu hồ sơ.');onSaved?.();
   }catch(e){setError(e instanceof Error?e.message:'Không thể lưu hồ sơ.')}
   finally{setBusy(false)}
  }
@@ -102,6 +104,21 @@ export default function EmployeeProfile({token,bankAllowed,attendanceAllowed}:{t
    </section>}
   </>}
  </section>;
+}
+
+export function OwnProfilePage({token,onSaved,admin}:{token:string;onSaved:()=>void;admin:boolean}){
+ const [policy,setPolicy]=useState<Record<string,boolean>|null>(null),[error,setError]=useState('');
+ useEffect(()=>{
+  let active=true;
+  request<Record<string,boolean>>('office/module-restrictions',token).then(value=>{if(active)setPolicy(value)})
+   .catch(e=>{if(active)setError(e.message)});
+  return()=>{active=false};
+ },[token]);
+ return <div className="panel">
+  {error&&<p role="alert">{error}</p>}
+  <EmployeeProfile token={token} onSaved={onSaved} bankAllowed={admin||(policy!==null&&policy.payroll!==false)}
+   attendanceAllowed={admin||(policy!==null&&policy.attendance!==false)}/>
+ </div>;
 }
 
 type AttendanceReport={member:Pick<Member,'employeeName'|'employeeCode'>;rows:{actualIn:string;actualOut:string|null;paidMinutes:number|null;status:string}[]};

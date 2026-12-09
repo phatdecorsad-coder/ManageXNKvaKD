@@ -108,5 +108,25 @@ test('attendance evidence and edit grants on isolated CI database',async()=>{
  await office.changeCompanyLink(a,avatarLink.id,{title:'Đổi tiêu đề',url:'https://example.invalid',viewerIds:[users[1].id]});
  assert.equal((await office.companyLinks(e)).find(r=>r.id===avatarLink.id).avatar,photo);
  assert.equal((await office.companyLinks(p)).some(r=>r.id===avatarLink.id),false);
+ const overtimeMonth='2025-04';
+ await office.overtimePolicy(a,dept.id,{rate:'80000'});
+ await assert.rejects(office.overtimePolicy(p,dept.id,{rate:'90000'}),{status:403});
+ const extra={membershipId:m.id,actualIn:overtimeMonth+'-08T18:00:00+07:00',
+  actualOut:overtimeMonth+'-08T19:45:00+07:00',breakMinutes:15,reason:'Ngoài giờ',overtime:true};
+ await assert.rejects(office.supplementAttendance(e,{...extra,overtime:false}),{status:403});
+ const added=await office.supplementAttendance(e,extra);
+ assert.equal(added.paidMinutes,90);
+ assert.equal(added.overtimeRate.toString(),'80000');
+ await assert.rejects(office.approveAttendance(p,added.id,{approved:true,reason:'Thử'}),{status:403});
+ await office.editAttendance(a,added.id,{...extra,overtimeRate:'100000'});
+ await office.approveAttendance(a,added.id,{approved:true,reason:'Duyệt ngoài giờ'});
+ const pay=(await office.payrollPreview(a,dept.id,overtimeMonth)).find(r=>r.membershipId===m.id);
+ assert.equal(pay.minutes,90);
+ assert.equal(pay.net.toString(),'150000');
+ const period=await office.finalizePayroll(a,dept.id,{month:overtimeMonth});
+ const payslip=await db.officePayslip.findFirstOrThrow({where:{periodId:period.id,membershipId:m.id}});
+ assert.equal(payslip.net.toString(),'150000');
+ assert.equal((await office.accountProfile(a,users[1].id)).profile.bio,'Giới thiệu');
+ await assert.rejects(office.accountProfile(p,users[1].id),{status:403});
  }finally{await db.$disconnect()}
 });

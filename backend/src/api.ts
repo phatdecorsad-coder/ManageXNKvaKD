@@ -51,6 +51,7 @@ export class ApiController {
 
  @Get('office/me') async officeMe(@Headers('authorization') h:string){return office.myProfile(await checkedToken(h));}
  @Get('office/me/bank') async officeOwnBank(@Headers('authorization') h:string){return {bank:await office.ownBank(await checkedModule(h,'payroll'))};}
+ @Get('office/account-profiles/:id') async officeAccountProfile(@Headers('authorization') h:string,@Param('id') id:string){return office.accountProfile(await checkedToken(h),id);}
  @Get('office/departments/:id/member-profiles/:member') async officeMemberProfile(@Headers('authorization') h:string,@Param('id') id:string,@Param('member') member:string){return office.memberProfile(await checkedToken(h),id,member);}
  @Post('office/me/profile') async officeSaveProfile(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveProfile(await checkedToken(h),b);}
 
@@ -83,6 +84,8 @@ export class ApiController {
  @Get('office/departments/:id/payroll/year') async officeAnnualPayslip(@Headers('authorization') h:string,@Param('id') id:string,@Query('year') year:string,@Query('membershipId') member:string){return office.annualPayslip(await checkedModule(h,'payroll'),id,year,member);}
  @Get('office/departments/:id/payroll') async officePayroll(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') month:string){return office.payrollPreview(await checkedModule(h,'payroll'),id,month);}
 
+ @Get('office/departments/:id/overtime-rate') async officeOvertimeRate(@Headers('authorization') h:string,@Param('id') id:string){return office.overtimePolicy(await checkedModule(h,'attendance'),id);}
+ @Put('office/departments/:id/overtime-rate') async officeSetOvertimeRate(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.overtimePolicy(await checkedModule(h,'attendance'),id,b??{});}
  @Post('office/attendance/supplement') async officeSupplement(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.supplementAttendance(await checkedModule(h,'attendance'),b);}
  @Get('office/attendance/:id/history') async officeAttendanceHistory(@Headers('authorization') h:string,@Param('id') id:string){return office.attendanceHistory(await checkedModule(h,'attendance'),id);}
 
@@ -136,7 +139,7 @@ export class ApiController {
  @Put('settings/sidebar-watermark') async saveSidebarWatermark(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return system.saveSidebarWatermark(await checkedToken(h),b);}
  @Get('settings/company') async company(@Headers('authorization') h:string){return system.settings(await checkedToken(h));}
  @Put('settings/company') async saveCompany(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return system.saveSettings(await checkedToken(h),b);}
- @Get('products') async products(@Headers('authorization') h:string,@Query('search') s='',@Query('page') p='1',@Query('images') images='1'){return catalog.list(await checkedToken(h),s,Number(p),50,images!=='0');}
+ @Get('products') async products(@Headers('authorization') h:string,@Query('search') s='',@Query('page') p='1',@Query('images') images='1',@Query('orderDirection') d?:string){return catalog.list(await checkedToken(h),s,Number(p),50,images!=='0',d);}
  @Get('products/:id/image') async productImage(@Headers('authorization') h:string,@Param('id') id:string){return catalog.image(await checkedToken(h),id);}
  @Put('products/:id/image') async saveProductImage(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return catalog.saveImage(await checkedToken(h),id,b);}
  @Post('products') async createProduct(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return catalog.save(await checkedToken(h),b);}

@@ -36,6 +36,16 @@ test('HTTP security smoke test on isolated CI database',async()=>{
  assert.equal((await call('/auth/login','POST',{email,password})).status,401);
  assert.equal((await call('/users/'+employee.id,'PUT',{role:'SALES',active:true},adminToken)).status,200);
  const employeeToken=(await (await call('/auth/login','POST',{email,password})).json()).token;
+ await db.product.create({data:{sku:'CI-ORDER-PRICE',name:'Price fixture',purchasePrice:100000,salePrice:150000}});
+ const catalogPath='/products?search=CI-ORDER-PRICE&orderDirection=';
+ assert.equal((await call(catalogPath+'IMPORT','GET',undefined,employeeToken)).status,403);
+ const tradeUser=await db.user.create({data:{email:'trade-price-ci@example.invalid',passwordHash:hashPassword(password),role:'TRADE'}});
+ const tradeToken=(await (await call('/auth/login','POST',{email:tradeUser.email,password})).json()).token;
+ const [imports,exports]=await Promise.all(['IMPORT','EXPORT'].map(async direction=>
+  (await (await call(catalogPath+direction,'GET',undefined,tradeToken)).json()).items[0]));
+ assert.equal(imports.orderPriceVnd,'100000');
+ assert.equal(exports.orderPriceVnd,'150000');
+ assert.equal(exports.purchasePrice,undefined);
  const watermark='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=';
  assert.equal((await call('/settings/sidebar-watermark')).status,401);
  assert.deepEqual(await (await call('/settings/sidebar-watermark','GET',undefined,employeeToken)).json(),{image:''});
