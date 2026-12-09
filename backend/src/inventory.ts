@@ -219,7 +219,7 @@ export class InventoryService {
  const goods=order.lines.map(l=>merchandise(l.quantity,l.unitPrice,order.exchangeRate).minus(l.discountVnd));
  const shares=allocate(order.logistics.reduce((s,l)=>s.plus(l.amountVnd),zero),goods);
  const i=order.lines.findIndex(l=>l.id===line.id),tax=order.lines[i].tax;
- if(!tax)throw new BadRequestException('Import tax must be recorded first');
+ if(!tax)throw new BadRequestException('Chưa có dữ liệu Thuế NK cho dòng hàng này. Hãy lưu thông tin thuế trước khi nhập kho.');
  linkedCost=landedCost(goods[i],shares[i],importTax(tax.customsValue,tax.dutyRate,tax.otherTax,tax.vatRate,tax.nonDeductibleVat).costTax,line.quantity).unitCost.toDecimalPlaces(4);
  }
  } else if(user.role!=='ADMIN') throw new ForbiddenException('Unlinked adjustments require administrator');

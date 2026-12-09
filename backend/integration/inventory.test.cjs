@@ -61,7 +61,7 @@ test('import to sale inventory lifecycle',async()=>{
  await inv.changeMovement(keeper,temporary.id);
  assert.equal(await db.stockMovement.findUnique({where:{id:temporary.id}}),null);
  await inv.changeMovement(token,first.id,{reference:'CI-IN1',quantity:'4'});
- await assert.rejects(trade.complete(token,order.id,{recognizedAt:new Date().toISOString()}));
+ await assert.rejects(trade.complete(token,order.id,{recognizedAt:new Date().toISOString()}),/CI-STOCK: đã nhập 4 \/ cần 10/);
  await assert.rejects(move('CI-OVER','IN','7',line));
  await assert.rejects(log.addExpense(token,{orderId:order.id,date:new Date().toISOString(),description:'Late freight',amountVnd:'100'}));
  await move('CI-IN2','IN','6',line);
@@ -72,6 +72,7 @@ test('import to sale inventory lifecycle',async()=>{
  const sale=await draft('CI-SALE','DOMESTIC','5','200000');
  await assert.rejects(move('CI-OVERSTOCK','OUT','5',sale.lines[0].id,b.id));
  const out=await move('CI-OUT','OUT','5',sale.lines[0].id);
+ await assert.rejects(trade.complete(token,sale.id,{recognizedAt:new Date(+out.date-86400000).toISOString()}),/Ngày ghi nhận phải từ/);
  await assert.rejects(inv.slipData(keeper,[first.id,out.id]),/cùng kho/);
  assert.equal((await inv.slipData(keeper,[out.id])).direction,'OUT');
  assert.equal(out.unitCost.toString(),'130000');

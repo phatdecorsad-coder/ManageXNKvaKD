@@ -141,17 +141,39 @@ export class TradeService {
  if(role==='SALES'&&direction!=='DOMESTIC'||role==='TRADE'&&direction==='DOMESTIC') throw new ForbiddenException();
  }
  async complete(token:string,id:string,input:Record<string,unknown>){
- const u=await auth(this.db,token,'trade','write');
- const recognizedAt=date(input.recognizedAt);
- if(!recognizedAt||recognizedAt.getTime()>Date.now())throw new BadRequestException('Invalid recognition date');
- return this.db.$transaction(async tx=>{await periodGuard(tx,monthOf(recognizedAt));
- const order=await tx.tradeOrder.findUnique({where:{id},include:{lines:{include:{movements:true}}}});
- if(!order||!['DRAFT','TRANSIT'].includes(order.status))throw new BadRequestException('Invalid order status');
- this.checkDirection(u.role,order.direction);
- for(const l of order.lines){const moved=l.movements.reduce((s,m)=>s.plus(m.quantitySigned),new Prisma.Decimal(0));if(!moved.eq(order.direction==='IMPORT'?l.quantity:l.quantity.neg())||l.movements.some(m=>m.date.getTime()>recognizedAt.getTime()+86399999))throw new BadRequestException('Stock movements incomplete or recognition date precedes stock');}
- const result=await tx.tradeOrder.update({where:{id},data:{status:'COMPLETED',recognizedAt}});
- await tx.audit.create({data:{userId:u.id,action:'COMPLETE_ORDER',entity:'TradeOrder',entityId:id}});return result;
- },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+  const user=await auth(this.db,token,'trade','write');
+  const recognizedAt=date(input.recognizedAt);
+  if(!recognizedAt||+recognizedAt>Date.now())throw new BadRequestException('Ngày ghi nhận phải hợp lệ và không được ở tương lai.');
+  const businessDate=(value:Date)=>new Date(+value+25200000).toISOString().slice(0,10);
+  return this.db.$transaction(async tx=>{
+   await periodGuard(tx,monthOf(recognizedAt));
+   const order=await tx.tradeOrder.findUnique({where:{id},include:{lines:{include:{
+    product:{select:{sku:true}},movements:{select:{quantitySigned:true,date:true}},
+   }}}});
+   if(!order||!['DRAFT','TRANSIT'].includes(order.status))throw new BadRequestException('Chỉ có thể hoàn tất đơn nháp hoặc đang vận chuyển.');
+   this.checkDirection(user.role,order.direction);
+   const inbound=order.direction==='IMPORT',kind=inbound?'nhập':'xuất';
+   const discrepancies:string[]=[],issues:string[]=[];
+   let latest='';
+   for(const line of order.lines){
+    const net=line.movements.reduce((sum,m)=>sum.plus(m.quantitySigned),new Prisma.Decimal(0));
+    const posted=inbound?net:net.neg();
+    if(!posted.eq(line.quantity))discrepancies.push(line.product.sku+': đã '+kind+' '+posted.toFixed()+' / cần '+line.quantity.toFixed()+'.');
+    for(const movement of line.movements){
+     const day=businessDate(movement.date);
+     if(day>latest)latest=day;
+    }
+   }
+   if(discrepancies.length){
+    issues.push('Số lượng ghi sổ '+kind+' kho liên kết với đơn '+order.code+' chưa khớp.',...discrepancies.slice(0,5));
+    if(discrepancies.length>5)issues.push('Còn '+(discrepancies.length-5)+' dòng cần đối chiếu.');
+   }
+   if(latest>businessDate(recognizedAt))issues.push('Ngày ghi nhận phải từ '+latest.split('-').reverse().join('/')+' trở đi, theo phiếu kho mới nhất.');
+   if(issues.length)throw new BadRequestException(issues.join('\n'));
+   const result=await tx.tradeOrder.update({where:{id},data:{status:'COMPLETED',recognizedAt}});
+   await tx.audit.create({data:{userId:user.id,action:'COMPLETE_ORDER',entity:'TradeOrder',entityId:id}});
+   return result;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
  async deleteDraft(token:string,id:string) {
   const user=await auth(this.db,token,'trade','write');
