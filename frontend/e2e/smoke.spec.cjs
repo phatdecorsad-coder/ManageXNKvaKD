@@ -138,3 +138,22 @@ test('admin removes a logistics fee before deleting an export draft',async({page
  await page.getByRole('button',{name:'Xóa đơn nháp',exact:true}).click();
  await expect(page.getByRole('cell',{name:'BROWSER-DELETE',exact:true})).toHaveCount(0);
 });
+
+test('solar sign-in keeps account actions accessible on mobile',async({page})=>{
+ await page.setViewportSize({width:390,height:750});
+ await page.goto('http://127.0.0.1:3000');
+ await expect(page.getByRole('img',{name:'PHAT DECORS'})).toBeVisible();
+ expect((await page.request.get('http://127.0.0.1:3000/solar-login.webp')).ok()).toBeTruthy();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
+ const password=page.getByLabel('Mật khẩu',{exact:true});
+ await page.getByRole('button',{name:'Hiện mật khẩu'}).click();
+ await expect(password).toHaveAttribute('type','text');
+ await page.getByRole('button',{name:'Ẩn mật khẩu'}).click();
+ await expect(password).toHaveAttribute('type','password');
+ await page.getByRole('button',{name:'Quên mật khẩu?'}).click();
+ await expect(page.getByRole('heading',{name:'Khôi phục tài khoản'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Gửi yêu cầu'})).toBeVisible();
+ await page.getByRole('button',{name:'Quay lại đăng nhập'}).click();
+ await page.getByRole('button',{name:'Đăng ký tài khoản'}).click();
+ await expect(page.getByLabel('Xác nhận mật khẩu mới')).toBeVisible();
+});
