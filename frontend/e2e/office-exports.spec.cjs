@@ -8,6 +8,7 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  const email='browser-ci@example.invalid',password='Browser-CI-password-123';
  const runId=Date.now().toString(36);
  const employeeEmail='office-export-'+runId+'@example.invalid';
+ const accountantEmail='finance-export-'+runId+'@example.invalid';
  const auth=await request.post(api+'auth/login',{data:{email,password}});
  expect(auth.ok()).toBeTruthy();
  const {token}=await auth.json();
@@ -17,6 +18,7 @@ test('office admin edits attendance, grants one edit and downloads branded atten
   return response.json();
  }
  const employee=await post('users',{email:employeeEmail,password,role:'SALES'});
+ await post('users',{email:accountantEmail,password,role:'ACCOUNTANT'});
  const department=await post('office/departments',{code:'E2E-'+runId,name:'Bộ phận xuất phiếu',active:true});
  const member=await post('office/members',{departmentId:department.id,userId:employee.id,employeeCode:'NV-XUAT',employeeName:'Nguyễn Thị Mai',approved:true,manager:false,hourlyRate:'32000'});
  const today=new Date(Date.now()+25200000);
@@ -31,8 +33,8 @@ test('office admin edits attendance, grants one edit and downloads branded atten
   await target.getByRole('button',{name:'Đăng nhập',exact:true}).click();
   await target.getByRole('button',{name:'Quản lý văn phòng',exact:true}).click();
  }
- async function download(button,extension){
-  const completed=page.waitForEvent('download',{timeout:15000});
+ async function download(button,extension,target=page){
+  const completed=target.waitForEvent('download',{timeout:15000});
   await button.click();
   const file=await completed;
   expect(file.suggestedFilename()).toMatch(new RegExp('\\.'+extension+'$'));
@@ -91,4 +93,14 @@ test('office admin edits attendance, grants one edit and downloads branded atten
   await download(page.getByRole('button',{name:'Phiếu tháng '+extension.toUpperCase(),exact:true}),extension);
   await download(page.getByRole('button',{name:'Xuất phiếu lương năm '+extension.toUpperCase(),exact:true}),extension);
  }
+ const accountingPage=await page.context().newPage();
+ await openOffice(accountingPage,accountantEmail);
+ const accountingNav=accountingPage.getByRole('navigation',{name:'Chức năng văn phòng'});
+ await accountingNav.getByRole('button',{name:/^Chấm công/}).click();
+ await accountingPage.getByLabel('Tháng báo cáo').fill(month);
+ await download(accountingPage.getByRole('button',{name:'Chấm công tháng XLSX',exact:true}),'xlsx',accountingPage);
+ await accountingNav.getByRole('button',{name:/^Tiền lương/}).click();
+ await accountingPage.getByLabel('Năm báo cáo').fill(month.slice(0,4));
+ await download(accountingPage.getByRole('button',{name:'Lương năm XLSX',exact:true}),'xlsx',accountingPage);
+ await accountingPage.close();
 });
