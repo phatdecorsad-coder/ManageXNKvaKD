@@ -96,16 +96,26 @@ test('order tax and charges appear in the order, quote and Excel', async ({page,
  }
  await page.getByRole('button',{name:'Lưu tài chính'}).click();
  await expect(page.getByText('1.100 đ',{exact:true}).first()).toBeVisible();
- for(const [button,title] of [['In đơn / PDF','ĐƠN BÁN HÀNG'],['In báo giá','BÁO GIÁ THAM KHẢO']]){
-  await actions.click();
-  const popupPromise=page.waitForEvent('popup');
-  await page.getByRole('button',{name:button,exact:true}).click();
-  const popup=await popupPromise;
-  await expect(popup.getByRole('heading',{name:title,exact:true})).toBeVisible();
-  await expect(popup.getByText('Tổng thanh toán: 1.100 đ',{exact:true})).toBeVisible();
-  await expect(popup.getByText(/Thuế trên hóa đơn/)).toBeVisible();
-  await popup.close();
- }
+ await actions.click();
+ const orderPopupPromise=page.waitForEvent('popup');
+ await page.getByRole('button',{name:'In đơn / PDF',exact:true}).click();
+ const orderPopup=await orderPopupPromise;
+ await expect(orderPopup.getByRole('heading',{name:'ĐƠN BÁN HÀNG',exact:true})).toBeVisible();
+ await expect(orderPopup.getByText('Tổng thanh toán: 1.100 đ',{exact:true})).toBeVisible();
+ await expect(orderPopup.getByText(/Thuế trên hóa đơn/)).toBeVisible();
+ await orderPopup.close();
+ await actions.click();
+ await page.getByRole('button',{name:'In báo giá',exact:true}).click();
+ const quote=page.getByRole('dialog',{name:'Báo giá điện năng lượng mặt trời'});
+ const quotePopupPromise=page.waitForEvent('popup');
+ await quote.getByRole('button',{name:'In / Lưu PDF',exact:true}).click();
+ const quotePopup=await quotePopupPromise;
+ await expect(quotePopup.getByText('BÁO GIÁ HỆ THỐNG ĐIỆN NĂNG LƯỢNG MẶT TRỜI',{exact:true})).toBeVisible();
+ await expect(quotePopup.getByText('1.100 đ',{exact:true})).toBeVisible();
+ await expect(quotePopup.getByText(/Thuế trên hóa đơn/)).toBeVisible();
+ await expect(quotePopup.getByText(/Đóng gói.*Dịch vụ/)).toBeVisible();
+ await quotePopup.close();
+ await quote.getByRole('button',{name:'Đóng',exact:true}).click();
  const downloadPromise=page.waitForEvent('download');
  await page.getByRole('button',{name:'Xuất Excel',exact:true}).click();
  const download=await downloadPromise;

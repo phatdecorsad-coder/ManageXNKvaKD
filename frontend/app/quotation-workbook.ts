@@ -112,12 +112,14 @@ async function workbookFor(data:QuoteData,f:QuoteFields){
  sheet.getCell(tail('I',38)).numFmt='0.####%';
  if(data.orderTaxNote)sheet.getCell(tail('I',39)).note=data.orderTaxNote;
  const charges=data.otherCharges.map(c=>c.name+': '+decimals.format(c.amountVnd as unknown as number)+' đ'+(c.note?' ('+c.note+')':''));
- if(charges.length){
-  setTail('F',37,'Tổng trước VAT (gồm khoản cộng)');
+ if(charges.length)setTail('F',37,'Tổng trước VAT (gồm khoản cộng)');
+ const financeNotes=[charges.length?'Khoản cộng: '+charges.join(' · '):'',data.orderTaxNote?'Ghi chú thuế: '+data.orderTaxNote:''].filter(Boolean);
+ if(financeNotes.length){
+  const notes=financeNotes.join('\n');
   sheet.mergeCells(tail('A',49)+':'+tail('I',49));
-  setTail('A',49,'Khoản cộng: '+charges.join(' · '));
+  setTail('A',49,notes);
   sheet.getCell(tail('A',49)).alignment={wrapText:true,vertical:'middle'};
-  sheet.getRow(49+extra).height=Math.min(350,Math.max(24,Math.ceil(charges.join(' ').length/95)*13));
+  sheet.getRow(49+extra).height=Math.min(350,Math.max(24,Math.ceil(notes.length/95)*13+13));
  }
  setTail('F',41,f.serviceLife);setTail('A',44,f.notes);setTail('A',46,f.about);setTail('A',48,f.terms);
  setTail('A',51,f.signature);setTail('F',51,f.customerSignature);
