@@ -12,6 +12,13 @@ test('import to sale inventory lifecycle',async()=>{
  try{
  const u=await db.user.create({data:{email:'inventory-ci@example.invalid',passwordHash:'test-only',role:'ADMIN'}});
  const token=issueSession(u.id),inv=new InventoryService(db),trade=new TradeService(db),log=new LogisticsService(db);
+ const roleToken=async role=>issueSession((await db.user.create({data:{email:'inventory-'+role+'@example.invalid',passwordHash:'test-only',role}})).id);
+ const keeper=await roleToken('WAREHOUSE'), accountant=await roleToken('ACCOUNTANT');
+ const empty=await inv.createWarehouse(token,{code:'CI-EMPTY',name:'Empty'});
+ await assert.rejects(inv.changeWarehouse(accountant,empty.id),e=>e.getStatus()===403);
+ assert.equal((await inv.changeWarehouse(keeper,empty.id,{code:'CI-EMPTY2',name:'Renamed'})).name,'Renamed');
+ await inv.changeWarehouse(keeper,empty.id);
+ assert.equal(await db.warehouse.findUnique({where:{id:empty.id}}),null);
  const p=await db.product.create({data:{sku:'CI-STOCK',name:'Test product'}});
  const partner=await trade.savePartner(token,{code:'CI-PARTNER',name:'Test partner',supplier:true,customer:true});
  const a=await inv.createWarehouse(token,{code:'CI-W1',name:'Test warehouse 1'});
@@ -27,11 +34,23 @@ test('import to sale inventory lifecycle',async()=>{
  assert.equal(cost[0].landed.unitCost.toString(),'130000');
  const first=await move('CI-IN1','IN','4',line);
  assert.equal(first.unitCost.toString(),'130000');
+ await assert.rejects(inv.changeWarehouse(keeper,a.id),/lịch sử nhập xuất/);
+ await assert.rejects(inv.changeMovement(accountant,first.id),e=>e.getStatus()===403);
+ await assert.rejects(inv.changeMovement(keeper,first.id,{reference:'CI-IN1',quantity:'11'}),/vượt mức/);
+ const revised=await inv.changeMovement(keeper,first.id,{reference:'CI-IN1-EDITED',quantity:'3'});
+ assert.equal(revised.quantitySigned.toString(),'3');
+ assert.equal(revised.unitCost.toString(),'130000');
+ const temporary=await move('CI-TEMPORARY','IN','1',line);
+ await assert.rejects(inv.changeMovement(keeper,first.id),/giao dịch kho sau/);
+ await inv.changeMovement(keeper,temporary.id);
+ assert.equal(await db.stockMovement.findUnique({where:{id:temporary.id}}),null);
+ await inv.changeMovement(token,first.id,{reference:'CI-IN1',quantity:'4'});
  await assert.rejects(trade.complete(token,order.id,{recognizedAt:new Date().toISOString()}));
  await assert.rejects(move('CI-OVER','IN','7',line));
  await assert.rejects(log.addExpense(token,{orderId:order.id,date:new Date().toISOString(),description:'Late freight',amountVnd:'100'}));
  await move('CI-IN2','IN','6',line);
  await trade.complete(token,order.id,{recognizedAt:new Date().toISOString()});
+ await assert.rejects(inv.changeMovement(keeper,first.id),/đã hoàn tất/);
  await inv.transfer(token,{reference:'CI-STOCK-T',productId:p.id,fromWarehouseId:a.id,toWarehouseId:b.id,quantity:'3'});
  await assert.rejects(inv.transfer(token,{reference:'CI-STOCK-T',productId:p.id,fromWarehouseId:a.id,toWarehouseId:b.id,quantity:'3'}));
  const sale=await draft('CI-SALE','DOMESTIC','5','200000');
