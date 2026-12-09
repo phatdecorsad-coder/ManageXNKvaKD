@@ -97,7 +97,7 @@ jobs:
             if curl -fsS http://127.0.0.1:3001/api/health && curl -fsS http://127.0.0.1:3000 >/dev/null; then break; fi
             sleep 2
           done
-          npx playwright test e2e/smoke.spec.cjs --workers=1
+          npx playwright test e2e --workers=1
       - if: failure()
         run: cat /tmp/erp-api.log /tmp/erp-web.log || true
 

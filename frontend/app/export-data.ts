@@ -1,6 +1,6 @@
 'use client';
 type Cell=string|number|null|undefined;
-function save(name:string,blob:Blob){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+export function save(name:string,blob:Blob){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function safe(v:Cell){const s=String(v??'');return typeof v==='string'&&/^[\s\u0000-\u001f]*[=+\-@]/.test(s)&&! /^-?\d+(\.\d+)?$/.test(s)?"'"+s:s;}
 export function csv(name:string,rows:Cell[][]){save(name+'.csv',new Blob(['\ufeff'+rows.map(r=>r.map(v=>'"'+safe(v).replace(/"/g,'""')+'"').join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));}
 export async function excel(name:string,rows:Cell[][]){const {Workbook}=await import('exceljs');const wb=new Workbook();const ws=wb.addWorksheet('Báo cáo');for(const r of rows)ws.addRow(r.map(v=>v??null));ws.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};ws.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF164A80'}};ws.columns.forEach((c,i)=>{c.width=i===0?36:22});ws.views=[{state:'frozen',ySplit:1}];const b=await wb.xlsx.writeBuffer();save(name+'.xlsx',new Blob([new Uint8Array(b)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));}

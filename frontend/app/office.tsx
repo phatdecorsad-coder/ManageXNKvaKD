@@ -6,6 +6,7 @@ import OfficeMaintenance from './office-maintenance';
 import OfficeSchedule from './office-schedule';
 import OfficeAttendance from './office-attendance';
 import OfficePayroll from './office-payroll';
+import OfficeCompanyExports from './office-company-exports';
 import OfficeTasks from './office-tasks';
 import OfficePlans from './office-plans';
 import OfficeDocuments from './office-documents';
@@ -32,9 +33,10 @@ export default function Office({token,role}:{token:string;role:string}){
  </>}
  {section!=='people'&&!modal&&error&&<p role="alert">{error}</p>}
  {section==='schedule'&&current?.active&&permitted('schedule')&&<OfficeSchedule key={selected} token={token} departmentId={selected} members={members} admin={admin}/>}
- {section==='attendance'&&current?.active&&permitted('attendance')&&<OfficeAttendance key={'attendance-'+selected} token={token} departmentId={selected} members={members} admin={admin} onClose={()=>SS('')}/>}
+ {((section==='attendance'&&permitted('attendance'))||(section==='payroll'&&permitted('payroll')))&&(admin||role==='ACCOUNTANT')&&<OfficeCompanyExports key={section} token={token} attendance={section==='attendance'} payroll={section==='payroll'}/>}
+ {section==='attendance'&&current?.active&&permitted('attendance')&&<OfficeAttendance key={'attendance-'+selected} token={token} departmentId={selected} departmentName={current.name} members={members} admin={admin} onClose={()=>SS('')}/>}
  {section==='bank'&&current?.active&&!memberLoading&&permitted('payroll')&&<OfficeBank key={'bank-'+selected} token={token} departmentId={selected} members={members} admin={admin}/>}
- {section==='payroll'&&current?.active&&permitted('payroll')&&<OfficePayroll key={'payroll-'+selected} token={token} departmentId={selected} admin={admin}/>}
+ {section==='payroll'&&current?.active&&permitted('payroll')&&<OfficePayroll key={'payroll-'+selected} token={token} departmentId={selected} departmentName={current.name} admin={admin}/>}
  {section==='tasks'&&current?.active&&!memberLoading&&permitted('tasks')&&<OfficeTasks key={'tasks-'+selected} token={token} departmentId={selected} admin={admin} members={members}/>}
  {section==='plans'&&current?.active&&permitted('plans')&&<OfficePlans key={'plans-'+selected} token={token} departmentId={selected}/>}
  {section==='documents'&&current?.active&&!memberLoading&&permitted('documents')&&<OfficeDocuments key={'documents-'+selected} token={token} departmentId={selected} manage={admin||members.some(m=>m.manager&&m.approved)}/>}
