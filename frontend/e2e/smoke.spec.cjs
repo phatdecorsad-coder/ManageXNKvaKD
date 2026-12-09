@@ -5,6 +5,13 @@ test('admin desktop navigation, catalog creation and export',async({page})=>{
  await page.getByLabel('Mật khẩu',{exact:true}).fill('Browser-CI-password-123');
  await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Tổng quan kinh doanh'})).toBeVisible();
+ const finance=page.getByRole('region',{name:'Tổng quan tài chính'});
+ await expect(finance.getByRole('heading',{name:'Thu chi theo tháng'})).toBeVisible();
+ await finance.getByRole('button',{name:'Năm nay',exact:true}).click();
+ await expect(finance.getByRole('button',{name:'Năm nay',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect(finance.getByRole('heading',{name:'Số dư theo thời gian'})).toBeVisible();
+ await finance.getByRole('button',{name:'Tùy chỉnh',exact:true}).click();
+ await expect(finance.getByLabel('Từ tháng')).toBeVisible();
  const nav=page.getByRole('complementary',{name:'Điều hướng chính'});
  const menus=['Hàng hóa','Nhà cung cấp','Khách hàng','Nhập khẩu','Xuất khẩu','Bán hàng nội địa','Logistics','Thuế NK','Giá vốn','Vận chuyển','Chứng từ','Nhập xuất kho','Tồn kho','Phải trả','Phải thu','Chi phí vận hành','Lợi nhuận','Quỹ tiền và ngân hàng','Khóa kỳ kế toán','Cài đặt','Tài khoản','Nhật ký','Đổi mật khẩu','Hướng dẫn'];
  for(const name of menus){await nav.getByRole('button',{name,exact:true}).click();await expect(page.getByRole('heading',{name,exact:true,level:1})).toBeVisible();}
