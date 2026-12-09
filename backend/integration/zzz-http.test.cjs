@@ -46,6 +46,11 @@ test('HTTP security smoke test on isolated CI database',async()=>{
  assert.equal(imports.orderPriceVnd,'100000');
  assert.equal(exports.orderPriceVnd,'150000');
  assert.equal(exports.purchasePrice,undefined);
+ const priced=await db.product.findUniqueOrThrow({where:{sku:'CI-ORDER-PRICE'}});
+ const refresh='/products/'+priced.id+'/order-price?direction=IMPORT';
+ assert.equal((await call(refresh,'GET',undefined,employeeToken)).status,403);
+ assert.deepEqual(await (await call(refresh,'GET',undefined,tradeToken)).json(),{orderPriceVnd:'100000'});
+
  const watermark='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=';
  assert.equal((await call('/settings/sidebar-watermark')).status,401);
  assert.deepEqual(await (await call('/settings/sidebar-watermark','GET',undefined,employeeToken)).json(),{image:''});
