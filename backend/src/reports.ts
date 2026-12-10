@@ -72,12 +72,24 @@ export class ReportsService {
  async annual(token:string,year:string){await this.auth(token);if(!/^\d{4}$/.test(year)||Number(year)<2000||Number(year)>2100)throw new BadRequestException('Invalid year');const rows=[];for(let m=1;m<=12;m++)rows.push(await this.monthly(token,year+'-'+String(m).padStart(2,'0')));return rows;}
  async dashboard(token:string,month:string){
  const period=await this.monthly(token,month);
- const current=await this.db.$transaction(async tx=>{
+ const {purchases,...current}=await this.db.$transaction(async tx=>{
  const orders=await tx.tradeOrder.findMany({where:{status:'COMPLETED'},include:{lines:true,payments:true,partner:true}});
  let payable=zero,receivable=zero,overduePayable=zero,overdueReceivable=zero;
  const day=(d:Date)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(d);
  const today=day(new Date());
  for(const o of orders){const amount=orderTotals(o).payableTotal;const remaining=amount.minus(o.payments.reduce((s,p)=>s.plus(p.amountVnd),zero));const late=o.dueAt&&day(o.dueAt)<today;if(isPurchase(o.direction)){payable=payable.plus(remaining);if(late&&remaining.gt(0))overduePayable=overduePayable.plus(remaining);}else{receivable=receivable.plus(remaining);if(late&&remaining.gt(0))overdueReceivable=overdueReceivable.plus(remaining);}}
+ const purchases={importTotal:zero,domesticTotal:zero,importCount:0,domesticCount:0};
+ for(const order of orders){
+  if(!isPurchase(order.direction)||!order.recognizedAt||monthOf(order.recognizedAt)!==month)continue;
+  const amount=orderTotals(order).payableTotal;
+  if(order.direction==='IMPORT'){
+   purchases.importTotal=purchases.importTotal.plus(amount);
+   purchases.importCount++;
+  }else{
+   purchases.domesticTotal=purchases.domesticTotal.plus(amount);
+   purchases.domesticCount++;
+  }
+ }
  const opening=await tx.openingDebt.findMany({include:{partner:true,payments:true}});
  const buckets=['NO_DUE','NOT_DUE','1_30','31_60','61_90','OVER_90'] as const;
  const aging=buckets.map(bucket=>({bucket,payable:zero,receivable:zero}));
@@ -97,9 +109,9 @@ export class ReportsService {
  const balances=await tx.stockMovement.groupBy({by:['productId'],_sum:{quantitySigned:true}});
  const map=new Map(balances.map(b=>[b.productId,b._sum?.quantitySigned??zero]));
  const lowStock=products.map(p=>({...p,quantity:map.get(p.id)??zero})).filter(p=>p.minimumStock!==null&&p.quantity.lt(p.minimumStock));
- return {payable,receivable,overduePayable,overdueReceivable,openingPayable,openingReceivable,received,disbursed,dueSoonPayable,dueSoonReceivable,aging,topPayable,topReceivable,inventoryValue,pendingShipments:pendingShipments.length,lateShipments:lateShipments.slice(0,20),lateShipmentCount:lateShipments.length,lowStock:lowStock.slice(0,20),lowStockCount:lowStock.length,asOf:new Date().toISOString()};
+ return {purchases,payable,receivable,overduePayable,overdueReceivable,openingPayable,openingReceivable,received,disbursed,dueSoonPayable,dueSoonReceivable,aging,topPayable,topReceivable,inventoryValue,pendingShipments:pendingShipments.length,lateShipments:lateShipments.slice(0,20),lateShipmentCount:lateShipments.length,lowStock:lowStock.slice(0,20),lowStockCount:lowStock.length,asOf:new Date().toISOString()};
  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
- return {period,current};
+ return {period:{...period,purchases},current};
  }
  async lowStock(token:string) {
  await this.auth(token);

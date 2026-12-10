@@ -136,8 +136,10 @@ export class InventoryService {
    if(!await tx.audit.findFirst({where:{entity:'StockMovement',entityId:id,action:'POST_STOCK'},select:{id:true}}))
     throw new BadRequestException('Chỉ sửa hoặc xóa phiếu ghi sổ trực tiếp. Phiếu chuyển kho, kiểm kê và nhập Excel có quy trình riêng.');
    if(!m.line&&user.role!=='ADMIN') throw new ForbiddenException();
-   if(m.line&&['COMPLETED','CANCELLED'].includes(m.line.order.status))
-    throw new BadRequestException('Đơn liên kết đã hoàn tất hoặc đã hủy.');
+   if(m.line?.order.status==='COMPLETED')
+    throw new BadRequestException('Đơn liên kết đã hoàn tất. Admin có thể mở lại đơn trong module Thương mại để điều chỉnh phiếu kho.');
+   if(m.line?.order.status==='CANCELLED')
+    throw new BadRequestException('Đơn liên kết đã hủy.');
    await periodGuard(tx,monthOf(m.date));
    const signed=m.quantitySigned.gt(0)?quantity:quantity.neg();
    if(!signed.eq(m.quantitySigned)){

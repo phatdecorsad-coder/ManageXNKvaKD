@@ -189,6 +189,7 @@ export class ApiController {
  @Get('cash/entries/:id') async cashEntries(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') m:string,@Query('page') p='1'){return new CashService(database).entries(await checkedToken(h),id,m,Number(p));}
  @Get('balances') async balances(@Headers('authorization') h:string,@Query('page') p='1',@Query('type') t='ALL'){return accounting.balances(await checkedToken(h),Number(p),t);}
  @Get('payments/:orderId') async paymentHistory(@Headers('authorization') h:string,@Param('orderId') id:string){return accounting.paymentHistory(await checkedToken(h),id);}
+ @Post('orders/:id/reopen') async reopenOrder(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.reopen(await checkedToken(h),id,b??{});}
  @Post('orders/:id/complete') async completeOrder(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.complete(await checkedToken(h),id,b);}
  @Post('payments') async payment(@Headers('authorization') h:string,@Body() b:Parameters<AccountingService['payment']>[1]){return accounting.payment(await checkedToken(h),b);}
  @Get('expenses') async expenses(@Headers('authorization') h:string,@Query('from') f:string,@Query('to') t:string,@Query('page') p='1',@Query('category') c=''){return accounting.expenses(await checkedToken(h),f,t,Number(p),c);}
