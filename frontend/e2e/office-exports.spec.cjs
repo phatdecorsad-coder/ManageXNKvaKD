@@ -32,7 +32,7 @@ test('office admin edits attendance, grants one edit and downloads branded atten
   await target.getByLabel('Email').fill(emailAddress);
   await target.getByLabel('Mật khẩu',{exact:true}).fill(password);
   await target.getByRole('button',{name:'Đăng nhập',exact:true}).click();
-  await target.getByRole('button',{name:'Quản lý văn phòng',exact:true}).click();
+  await target.getByRole('complementary',{name:'Điều hướng chính'}).getByRole('button',{name:'Quản lý văn phòng',exact:true}).click();
  }
  async function download(button,extension,target=page){
   const completed=target.waitForEvent('download',{timeout:15000});
