@@ -2,6 +2,7 @@
 import {useEffect,useState} from 'react';
 import {request} from './api-client';
 import FinanceDashboard from './finance-dashboard';
+import RoleDashboard from './role-dashboard';
 type Period={month:string;purchases?:{importTotal:string;domesticTotal:string;importCount:number;domesticCount:number};revenue:string;domestic:string;exports:string;cost:string;gross:string|null;logistics:string;operating:string;beforeTax:string|null;afterTax:string|null;incomplete:string[]};
 type PartnerDebt={name:string;code:string;payable:string;receivable:string};
 type Current={openingPayable?:string;openingReceivable?:string;received?:string;disbursed?:string;dueSoonPayable?:string;dueSoonReceivable?:string;aging?:{bucket:string;payable:string;receivable:string}[];topPayable?:PartnerDebt[];topReceivable?:PartnerDebt[];payable:string;receivable:string;overduePayable:string;overdueReceivable:string;inventoryValue:string;pendingShipments:number;lateShipmentCount:number;lowStockCount:number;asOf:string;lateShipments:{id:string;eta:string|null;order:{code:string}}[];lowStock:{id:string;sku:string;name:string;quantity:string;minimumStock:string}[]};
@@ -21,5 +22,5 @@ export default function Dashboard(props:{token:string;role:string;navigate:(page
  return allowed?<><FinanceDashboard token={props.token} navigate={props.navigate}/><details open className="panel finance-business">
   <summary>Mua hàng, doanh thu, công nợ và tồn kho</summary>
   <BusinessDashboard {...props}/>
- </details></>:<BusinessDashboard {...props}/>;
+ </details></>:<RoleDashboard {...props}/>;
 }

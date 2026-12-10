@@ -1,0 +1,17 @@
+.overview {
+ display: flex;
+ align-items: center;
+ justify-content: space-between;
+ flex-wrap: wrap;
+ gap: 16px 28px;
+ padding: clamp(18px, 3vw, 28px);
+ border: 1px solid var(--border);
+ border-radius: 14px;
+ background: var(--panel);
+}
+.overview h2 { margin: 0; }
+.overview p { margin: 6px 0 0; }
+.clock { display: grid; gap: 4px; color: var(--muted); }
+.clock time { color: var(--ink); font-size: clamp(25px, 4vw, 38px); font-weight: 750; font-variant-numeric: tabular-nums; }
+.shortcuts { display: flex; flex-wrap: wrap; gap: 8px; }
+.shortcuts button { margin: 0; }
