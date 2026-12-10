@@ -25,20 +25,38 @@ test('module deletions enforce finance and trade permissions, ownership and acco
   });
   const imported=await draft('IMPORT','IMPORT'),exported=await draft('EXPORT','EXPORT');
   const lineId=imported.lines[0].id;
+  const feeInput={date:'2024-02-03T09:00:00+07:00',description:'Test freight',amountVnd:'100'};
+  const cost=async()=>(await logistics.costing(admin,imported.id))[0];
+  assert.equal((await cost()).suggestedCustomsValue.toString(),'1000');
+  const fee=await logistics.addExpense(accountant,{orderId:imported.id,...feeInput});
+  assert.equal((await cost()).tax,null);
+  assert.equal((await cost()).landed.unitCost.toString(),'1100');
   const tax=await logistics.saveTax(accountant,lineId,{customsValue:1000,dutyRate:0.1,otherTax:0,vatRate:0.1,nonDeductibleVat:0});
-  const fee=await logistics.addExpense(accountant,{orderId:imported.id,date:'2024-02-03T09:00:00+07:00',description:'Test freight',amountVnd:'100'});
   assert.equal((await logistics.costing(admin,imported.id))[0].landed.total.toString(),'1200');
+  assert.equal((await cost()).tax.vat.toString(),'110');
+  await assert.rejects(logistics.saveTax(accountant,lineId,{customsValue:0,dutyRate:0,otherTax:0,vatRate:0.8,nonDeductibleVat:1}),/không được vượt/);
+  await logistics.updateExpense(admin,fee.id,{...feeInput,description:'Freight corrected',amountVnd:'175.50'});
+  assert.equal((await cost()).landed.unitCost.toString(),'1275.5');
+  assert.equal((await logistics.list(accountant,imported.id))[0].description,'Freight corrected');
+  assert.equal((await db.orderLine.findUnique({where:{id:lineId}})).unitPrice.toString(),'1000');
+  assert.equal(await db.audit.count({where:{action:'UPDATE_LOGISTICS',entityId:fee.id}}),1);
   for(const role of [trader,sales,director]){
+   await assert.rejects(logistics.updateExpense(role,fee.id,feeInput),{status:403});
    await assert.rejects(logistics.deleteExpense(role,fee.id),{status:403});
    await assert.rejects(logistics.deleteTax(role,lineId),{status:403});
   }
   await db.setting.create({data:{key:'period:2024-02',value:true}});
   await assert.rejects(logistics.deleteExpense(admin,fee.id),{status:409});
+  await assert.rejects(logistics.updateExpense(accountant,fee.id,{...feeInput,date:'2024-03-03'}),{status:409});
   await db.setting.update({where:{key:'period:2024-02'},data:{value:false}});
+  await db.setting.create({data:{key:'period:2024-03',value:true}});
+  await assert.rejects(logistics.updateExpense(accountant,fee.id,{...feeInput,date:'2024-03-03'}),{status:409});
+  await db.setting.delete({where:{key:'period:2024-03'}});
   await logistics.deleteExpense(accountant,fee.id);
   assert.equal((await logistics.costing(admin,imported.id))[0].landed.total.toString(),'1100');
   await logistics.deleteTax(admin,lineId);
-  assert.equal((await logistics.costing(admin,imported.id))[0].landed,null);
+  assert.equal((await cost()).tax,null);
+  assert.equal((await cost()).landed.total.toString(),'1000');
   await assert.rejects(logistics.deleteTax(admin,lineId),{status:404});
 
   const shipment=await shipping.save(trader,exported.id,'shipments',{forwarder:'Test carrier'});
@@ -64,6 +82,8 @@ test('module deletions enforce finance and trade permissions, ownership and acco
   const warehouse=await db.warehouse.create({data:{code:'COMMERCE-DELETE',name:'Test warehouse'}});
   await db.stockMovement.create({data:{reference:'COMMERCE-DELETE',lineId,warehouseId:warehouse.id,productId:product.id,date:new Date(),quantitySigned:1,unitCost:1100}});
   await assert.rejects(logistics.deleteExpense(accountant,nextFee.id),{status:409});
+  await assert.rejects(logistics.updateExpense(accountant,nextFee.id,feeInput),{status:409});
+  await assert.rejects(logistics.saveTax(accountant,lineId,{customsValue:1000,dutyRate:0.1,otherTax:0,vatRate:0.1,nonDeductibleVat:0}),/Giá vốn đã khóa/);
   await assert.rejects(logistics.deleteTax(admin,lineId),{status:409});
   assert.equal(await db.importTax.count({where:{id:nextTax.id}}),1);
   assert.equal(await db.logistics.count({where:{id:nextFee.id}}),1);
