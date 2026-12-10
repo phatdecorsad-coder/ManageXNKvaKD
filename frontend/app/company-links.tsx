@@ -1,4 +1,5 @@
 'use client';
+import CatalogDialog from './catalog-dialog';
 
 import {useEffect,useState,type FormEvent} from 'react';
 import AvatarInput from './avatar-input';
@@ -39,7 +40,7 @@ export default function CompanyLinks({token,admin}:{token:string;admin:boolean})
  return <section className="panel">
   {error&&<p role="alert">{error}</p>}
   {admin&&<button type="button" disabled={busy||loading||uploading} onClick={()=>{setDraft(blank);setSearch('');setError('')}}>Thêm liên kết</button>}
-  {draft&&<form onSubmit={save}>
+  {draft&&<CatalogDialog title={draft.id?'Sửa liên kết':'Thêm liên kết'} busy={busy||uploading} onClose={()=>setDraft(null)}><form onSubmit={save}>{error&&<p role="alert">{error}</p>}
    <label>Tiêu đề<input required maxLength={120} value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/></label>
    <label>Đường dẫn web<input required type="url" maxLength={2048} value={draft.url} onChange={e=>setDraft({...draft,url:e.target.value})}/></label>
    <AvatarInput value={draft.avatar} onChange={avatar=>setDraft(v=>v?{...v,avatar}:v)} onBusy={setUploading} disabled={busy||uploading}/>
@@ -56,7 +57,7 @@ export default function CompanyLinks({token,admin}:{token:string;admin:boolean})
    </fieldset>
    <button disabled={busy||uploading}>Lưu liên kết</button>
    <button type="button" disabled={busy||uploading} onClick={()=>setDraft(null)}>Hủy</button>
-  </form>}
+  </form></CatalogDialog>}
   {loading?<p>Đang tải liên kết…</p>:links.length===0&&!error?<p>Chưa có liên kết được cấp quyền xem.</p>:<ul>
    {links.map(link=><li key={link.id}>
     <a href={link.url} target="_blank" rel="noopener noreferrer">{link.avatar&&<img src={link.avatar} alt="" width={40} height={40} style={{objectFit:'cover',borderRadius:8,verticalAlign:'middle',marginRight:8}}/>}{link.title}</a>

@@ -81,6 +81,8 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  await expect(employeeEdit).toHaveCount(0);
  await expect(employeePage.getByRole('button',{name:'Sửa chấm công',exact:true})).toHaveCount(0);
  await employeePage.getByRole('button',{name:'Hồ sơ cá nhân',exact:true}).click();
+ await employeePage.getByRole('button',{name:'Chỉnh sửa hồ sơ',exact:true}).click();
+ const profileForm=employeePage.getByRole('dialog',{name:'Chỉnh sửa hồ sơ'});
  await employeePage.getByLabel('Giới thiệu bản thân').fill('Hồ sơ kiểm thử');
  await employeePage.getByLabel(/Trang web cá nhân/).fill('https://example.invalid/profile');
  const png=await employeePage.evaluate(()=>{
@@ -96,12 +98,16 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  await expect(employeePage.getByAltText('Ảnh đại diện xem trước')).toBeVisible();
  await employeePage.getByRole('button',{name:'Lưu hồ sơ',exact:true}).click();
  await expect(employeePage.getByText('Đã lưu hồ sơ.')).toBeVisible();
+ await profileForm.getByRole('button',{name:'Đóng',exact:true}).click();
+ await employeePage.getByRole('button',{name:'Cập nhật tài khoản ngân hàng',exact:true}).click();
+ const bankForm=employeePage.getByRole('dialog',{name:'Cập nhật tài khoản ngân hàng'});
  await employeePage.getByLabel('Tên ngân hàng',{exact:true}).fill('Ngân hàng kiểm thử');
  await employeePage.getByLabel(/Mã BIN/).fill('970400');
  await employeePage.getByLabel('Số tài khoản',{exact:true}).fill('12345678');
  await employeePage.getByLabel('Chủ tài khoản',{exact:true}).fill('NGUYEN THI MAI');
  await employeePage.getByRole('button',{name:'Lưu thông tin ngân hàng',exact:true}).click();
  await expect(employeePage.getByText('Đã lưu thông tin ngân hàng')).toBeVisible();
+ await bankForm.getByRole('button',{name:'Đóng',exact:true}).click();
  await expect(employeePage.getByAltText('Mã VietQR tài khoản ngân hàng')).toBeVisible();
  const qrLink=await employeePage.getByRole('link',{name:'Mở bảng chấm công của nhân viên'}).getAttribute('href');
  expect(new URL(qrLink).searchParams.get('attendance')).toBe(member.id);

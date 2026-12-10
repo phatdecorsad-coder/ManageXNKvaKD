@@ -1,4 +1,5 @@
 'use client';
+import FormLauncher from './form-launcher';
 
 import {useEffect,useState,type FormEvent} from 'react';
 import QRCode from 'qrcode';
@@ -88,12 +89,12 @@ export default function EmployeeProfile({token,bankAllowed,attendanceAllowed,onS
   {notice&&<p role="status">{notice}</p>}
   {data&&<>
    <p>{member?.employeeName??data.email}</p>
-   <form onSubmit={save}>
+   <FormLauncher label="Chỉnh sửa hồ sơ" busy={busy||uploading}><form onSubmit={save}>{error&&<p role="alert">{error}</p>}
     <AvatarInput value={draft.avatar} onChange={avatar=>setDraft(v=>({...v,avatar}))} onBusy={setUploading} disabled={busy||uploading}/>
     <label>Giới thiệu bản thân<textarea maxLength={2000} value={draft.bio} onChange={e=>setDraft({...draft,bio:e.target.value})}/></label>
     <label>Trang web cá nhân (mỗi dòng một liên kết HTTPS)<textarea maxLength={5010} value={draft.links} onChange={e=>setDraft({...draft,links:e.target.value})}/></label>
     <button disabled={busy||uploading}>Lưu hồ sơ</button>
-   </form>
+   </form></FormLauncher>
    {bankAllowed&&<OfficeBank token={token} selfId={data.userId} members={[{userId:data.userId,employeeName:member?.employeeName??data.email}]} admin={false}/>}
    {attendanceAllowed&&member&&<section className="panel">
     <h3>Mã QR bảng chấm công</h3>
