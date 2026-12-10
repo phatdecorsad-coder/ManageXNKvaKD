@@ -45,7 +45,7 @@ export class LogisticsService {
   const user=await this.auth(token,'write');
   return this.db.$transaction(async tx=>{
    const fee=await tx.logistics.findUnique({where:{id},include:{order:{select:{status:true,direction:true}}}});
-   if(!fee||fee.order.direction==='DOMESTIC') throw new NotFoundException('Không tìm thấy chi phí logistics.');
+   if(!fee||['DOMESTIC','DOMESTIC_PURCHASE'].includes(fee.order.direction)) throw new NotFoundException('Không tìm thấy chi phí logistics.');
    await periodGuard(tx,monthOf(fee.date));
    await this.assertCostEditable(tx,fee.orderId,fee.order.status);
    await tx.logistics.delete({where:{id}});
@@ -88,7 +88,7 @@ export class LogisticsService {
  if(!amount.isFinite()||amount.lte(0)||amount.decimalPlaces()>2||amount.gte('1000000000000000000')||!Number.isFinite(date.getTime())||typeof input.description!=='string'||!input.description.trim()||input.description.length>1000) throw new BadRequestException('Invalid expense');
  return this.db.$transaction(async tx=>{await periodGuard(tx,monthOf(date));
  const order=await tx.tradeOrder.findUnique({where:{id:input.orderId},include:{lines:{include:{movements:true}}}});
- if(!order||order.status==='CANCELLED'||order.status==='COMPLETED'||order.direction==='DOMESTIC'||order.lines.some(l=>l.movements.length>0)) throw new BadRequestException('Order cost is locked or invalid');
+ if(!order||order.status==='CANCELLED'||order.status==='COMPLETED'||['DOMESTIC','DOMESTIC_PURCHASE'].includes(order.direction)||order.lines.some(l=>l.movements.length>0)) throw new BadRequestException('Order cost is locked or invalid');
  const expense=await tx.logistics.create({data:{orderId:order.id,date,description:input.description.trim(),amountVnd:amount}});
  await tx.audit.create({data:{userId:u.id,action:'ADD_LOGISTICS',entity:'Logistics',entityId:expense.id}});
  return expense;

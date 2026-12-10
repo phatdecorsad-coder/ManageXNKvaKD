@@ -1,8 +1,10 @@
+import {isPurchase} from './trade-direction';
 import {periodGuard,monthOf} from './period';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { readSession } from './auth';
 import { allowed } from './access';
+import {orderTotals} from './order-totals';
 import {merchandise,allocate,importTax,landedCost} from './finance';
 const zero = new Prisma.Decimal(0);
 function positive(value: string, scale: number) {
@@ -88,7 +90,22 @@ export class InventoryService {
    return {details:value};
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
- async orders(token:string,direction:string,page=1){await this.authorize(token,'write');if(direction!=='IMPORT'&&direction!=='EXPORT'&&direction!=='DOMESTIC')throw new BadRequestException('Invalid direction');if(!Number.isSafeInteger(page)||page<1||page>100000)throw new BadRequestException('Invalid page');return this.db.tradeOrder.findMany({where:{direction,status:{in:['DRAFT','TRANSIT']}},select:{id:true,code:true,lines:{select:{id:true,productId:true,quantity:true,product:{select:{id:true,sku:true,name:true}}}}},orderBy:{createdAt:'desc'},skip:(page-1)*50,take:50});}
+ async orders(token:string,direction:string,page=1,orderId?:string){
+  await this.authorize(token,'write');
+  if(direction!=='IMPORT'&&direction!=='EXPORT'&&direction!=='DOMESTIC'&&direction!=='DOMESTIC_PURCHASE')
+   throw new BadRequestException('Loại đơn không hợp lệ.');
+  if(!Number.isSafeInteger(page)||page<1||page>100000)throw new BadRequestException('Trang không hợp lệ.');
+  const orders=await this.db.tradeOrder.findMany({
+   where:{direction,...(orderId?{id:orderId}:{}),status:{in:['DRAFT','TRANSIT']}},
+   select:{id:true,code:true,lines:{select:{id:true,productId:true,quantity:true,product:{select:{id:true,sku:true,name:true}},
+    movements:{select:{quantitySigned:true}}}}},
+   orderBy:{createdAt:'desc'},skip:(page-1)*50,take:50,
+  });
+  return orders.map(order=>({...order,lines:order.lines.map(({movements,...line})=>{
+   const posted=movements.reduce((total,row)=>total.plus(row.quantitySigned.abs()),zero);
+   return {...line,posted,remaining:line.quantity.minus(posted)};
+  })}));
+ }
  async warehouses(token:string){await this.authorize(token,'read');return this.db.warehouse.findMany({orderBy:{code:'asc'}});}
  async createWarehouse(token:string,input:{code:string;name:string}){const u=await this.authorize(token,'write');if(u.role!=='ADMIN')throw new ForbiddenException();if(typeof input.code!=='string'||typeof input.name!=='string'||!input.code.trim()||!input.name.trim()||input.code.length>100||input.name.length>500)throw new BadRequestException('Invalid warehouse');return this.db.$transaction(async tx=>{const w=await tx.warehouse.create({data:{code:input.code.trim(),name:input.name.trim()}});await tx.audit.create({data:{userId:u.id,action:'CREATE',entity:'Warehouse',entityId:w.id}});return w;});}
  async changeWarehouse(token:string,id:string,input?:{code:string;name:string}) {
@@ -152,7 +169,37 @@ export class InventoryService {
  return this.db.$transaction(async tx=>{const date=new Date();await periodGuard(tx,monthOf(date));let created=0;const skipped:string[]=[];for(const row of rows){const p=await tx.product.findUnique({where:{sku:row.sku},select:{id:true}}),w=await tx.warehouse.findUnique({where:{code:row.warehouseCode},select:{id:true}});if(!p||!w)throw new BadRequestException('Unknown SKU or warehouse: '+row.sku+' / '+row.warehouseCode);const reference='OPEN:'+p.id+':'+w.id;const prior=await tx.stockMovement.findUnique({where:{reference}});if(prior){if(prior.productId===p.id&&prior.warehouseId===w.id&&prior.quantitySigned.eq(row.quantity)&&prior.unitCost.eq(row.unitCost)){skipped.push(row.sku+' / '+row.warehouseCode);continue;}throw new BadRequestException('Opening balance differs: '+row.sku);}if(await tx.stockMovement.count({where:{productId:p.id,warehouseId:w.id}}))throw new BadRequestException('Existing stock history: '+row.sku+' / '+row.warehouseCode);const m=await tx.stockMovement.create({data:{reference,productId:p.id,warehouseId:w.id,date,quantitySigned:row.quantity,unitCost:row.unitCost}});await tx.audit.create({data:{userId:u.id,action:'IMPORT_OPENING',entity:'StockMovement',entityId:m.id}});created++;}return {created,skipped};},{timeout:30000,isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
  async importWarehouses(token:string,input:unknown){const u=await this.authorize(token,'write');if(u.role!=='ADMIN')throw new ForbiddenException();if(!Array.isArray(input)||input.length<1||input.length>100)throw new BadRequestException('Import 1–100 warehouses');const seen=new Set<string>();const rows=input.map((v:unknown)=>{if(!v||typeof v!=='object')throw new BadRequestException('Invalid row');const b=v as Record<string,unknown>;if(typeof b.code!=='string'||typeof b.name!=='string'||!b.code.trim()||!b.name.trim()||b.code.length>100||b.name.length>500)throw new BadRequestException('Invalid warehouse');const code=b.code.trim(),name=b.name.trim();if(seen.has(code.toLowerCase()))throw new BadRequestException('Duplicate warehouse');seen.add(code.toLowerCase());return {code,name};});return this.db.$transaction(async tx=>{let created=0;const skipped:string[]=[];for(const data of rows){if(await tx.warehouse.findFirst({where:{code:{equals:data.code,mode:'insensitive'}}})){skipped.push(data.code);continue;}const w=await tx.warehouse.create({data});await tx.audit.create({data:{userId:u.id,action:'IMPORT',entity:'Warehouse',entityId:w.id}});created++;}return {created,skipped};},{timeout:30000,isolationLevel:Prisma.TransactionIsolationLevel.Serializable});}
- async movements(token:string,warehouseId:string,page=1){await this.authorize(token,'read');if(!Number.isSafeInteger(page)||page<1||page>100000)throw new BadRequestException('Invalid page');return this.db.stockMovement.findMany({where:{warehouseId},include:{product:true},orderBy:[{date:'desc'},{id:'desc'}],skip:(page-1)*50,take:50});}
+ async movements(token:string,warehouseId:string,page=1){
+  await this.authorize(token,'read');
+  if(!Number.isSafeInteger(page)||page<1||page>100000)throw new BadRequestException('Trang không hợp lệ.');
+  return this.db.$transaction(async tx=>{
+   const rows=await tx.stockMovement.findMany({
+    where:{warehouseId},include:{product:true,line:{include:{tax:true,order:{select:{code:true,direction:true,orderTaxRate:true}}}}},
+    orderBy:[{date:'desc'},{id:'desc'}],skip:(page-1)*50,take:50,
+   });
+   if(!rows.length)return [];
+   const products=[...new Set(rows.map(row=>row.productId))];
+   const running=await tx.$queryRaw<{id:string;quantityAfter:Prisma.Decimal}[]>`
+    SELECT id, "quantityAfter" FROM (
+     SELECT id, SUM("quantitySigned") OVER (
+      PARTITION BY "productId" ORDER BY date, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+     ) AS "quantityAfter"
+     FROM "StockMovement" WHERE "warehouseId"=${warehouseId} AND "productId" IN (${Prisma.join(products)})
+    ) AS stock WHERE id IN (${Prisma.join(rows.map(row=>row.id))})`;
+   const byId=new Map(running.map(row=>[row.id,row.quantityAfter]));
+   return rows.map(({line,...row})=>{
+    const quantityAfter=byId.get(row.id)!;
+    const tax=line?.tax;
+    const customs=tax&&row.quantitySigned.gt(0)?importTax(tax.customsValue,tax.dutyRate,tax.otherTax,tax.vatRate,tax.nonDeductibleVat):null;
+    const share=line?row.quantitySigned.abs().div(line.quantity):zero;
+    return {...row,quantityAfter,quantityBefore:quantityAfter.minus(row.quantitySigned),
+     movementValue:row.quantitySigned.abs().mul(row.unitCost).toDecimalPlaces(2),
+     orderCode:line?.order.code??null,orderTaxRate:line?.order.orderTaxRate??null,
+     customs:customs&&tax?{duty:customs.duty.mul(share).toDecimalPlaces(2),vat:customs.vat.mul(share).toDecimalPlaces(2),
+      other:tax.otherTax.mul(share).toDecimalPlaces(2),nonDeductibleVat:tax.nonDeductibleVat.mul(share).toDecimalPlaces(2)}:null};
+   });
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ }
  async balances(token:string,warehouseId:string) {
  await this.authorize(token,'read');
  const rows=await this.db.stockMovement.findMany({where:{warehouseId},include:{product:true}});
@@ -211,16 +258,17 @@ export class InventoryService {
  let linkedCost:Prisma.Decimal|undefined;
  if(input.lineId) {
  const line=await tx.orderLine.findUnique({where:{id:input.lineId},include:{order:true,movements:true}});
- if(!line||line.productId!==input.productId||line.order.status==='CANCELLED'||line.order.status==='COMPLETED'||(line.order.direction==='IMPORT')!==(input.direction==='IN')) throw new BadRequestException('Invalid order line');
+ if(!line||line.productId!==input.productId||line.order.status==='CANCELLED'||line.order.status==='COMPLETED'||isPurchase(line.order.direction)!==(input.direction==='IN')) throw new BadRequestException('Invalid order line');
  const moved=line.movements.reduce((s,m)=>s.plus(m.quantitySigned.abs()),zero);
  if(moved.plus(quantity).gt(line.quantity)) throw new BadRequestException('Movement exceeds order quantity');
  if(input.direction==='IN'){
  const order=await tx.tradeOrder.findUniqueOrThrow({where:{id:line.orderId},include:{lines:{include:{tax:true},orderBy:{id:'asc'}},logistics:true}});
  const goods=order.lines.map(l=>merchandise(l.quantity,l.unitPrice,order.exchangeRate).minus(l.discountVnd));
- const shares=allocate(order.logistics.reduce((s,l)=>s.plus(l.amountVnd),zero),goods);
+ const domestic=order.direction==='DOMESTIC_PURCHASE';
+ const shares=allocate(domestic?orderTotals(order).otherChargesTotal:order.logistics.reduce((s,l)=>s.plus(l.amountVnd),zero),goods);
  const i=order.lines.findIndex(l=>l.id===line.id),tax=order.lines[i].tax;
- if(!tax)throw new BadRequestException('Import tax must be recorded first');
- linkedCost=landedCost(goods[i],shares[i],importTax(tax.customsValue,tax.dutyRate,tax.otherTax,tax.vatRate,tax.nonDeductibleVat).costTax,line.quantity).unitCost.toDecimalPlaces(4);
+ if(!domestic&&!tax)throw new BadRequestException('Chưa có dữ liệu Thuế NK cho dòng hàng này. Hãy lưu thông tin thuế trước khi nhập kho.');
+ linkedCost=landedCost(goods[i],shares[i],!domestic&&tax?importTax(tax.customsValue,tax.dutyRate,tax.otherTax,tax.vatRate,tax.nonDeductibleVat).costTax:zero,line.quantity).unitCost.toDecimalPlaces(4);
  }
  } else if(user.role!=='ADMIN') throw new ForbiddenException('Unlinked adjustments require administrator');
  const rows=await tx.stockMovement.findMany({where:{productId:input.productId,warehouseId:input.warehouseId},select:{quantitySigned:true,unitCost:true}});
