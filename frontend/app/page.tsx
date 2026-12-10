@@ -35,6 +35,8 @@ export default function Home(){
   const next=!dark;
   setDark(next);window.localStorage.setItem('pdc-theme',next?'dark':'light');
  }
+ const navbar = useRef<HTMLElement>(null);
+ const officePage = page==='Quản lý văn phòng';
  const [attendanceShortcut,setAttendanceShortcut]=useState(0);
  const [stockOrder,setStockOrder]=useState<{id:string;direction:Direction}|undefined>();
  const tradeDirection=(Object.keys(tradeLabels) as Direction[]).find(direction=>tradeLabels[direction]===page);
@@ -47,6 +49,17 @@ export default function Home(){
   }
  },[]);
  const [session,setSession]=useState<{token:string;role:string;mustChangePassword?:boolean}|null>(null),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[search,setSearch]=useState(''),[index,setIndex]=useState(1),[data,setData]=useState<Awaited<ReturnType<typeof products>>|null>(null);
+ const signedIn = !!session && !session.mustChangePassword;
+ useEffect(()=>{
+  const header=navbar.current;
+  if(!officePage||!header) return;
+  const main=header.parentElement;
+  const update=()=>main?.style.setProperty('--workspace-navbar-height',header.getBoundingClientRect().height+'px');
+  update();
+  const observer=new ResizeObserver(update);
+  observer.observe(header);
+  return ()=>{observer.disconnect();main?.style.removeProperty('--workspace-navbar-height');};
+ },[officePage, signedIn]);
  const [visibleCols,setVisibleCols]=useState<string[]>(['image','sku','name','category','unit','purchasePrice','salePrice','margin']);
  const columns=catalogColumns.filter(([key])=>visibleCols.includes(key)&&
   (!['purchasePrice','margin'].includes(key)||['ADMIN','DIRECTOR','ACCOUNTANT'].includes(session?.role??'')));
@@ -93,7 +106,7 @@ export default function Home(){
  {open&&<button className="mobile-overlay" aria-label="Đóng menu" onClick={()=>setOpen(false)}/>}
  <aside aria-label="Điều hướng chính" id="main-navigation" className={open?'sidebar open':'sidebar'}
   style={watermark?({'--sidebar-image':`url("${watermark}")`} as React.CSSProperties):undefined}><div className="brand">{logo&&/^data:image\/(png|jpeg);base64,/.test(logo)&&<img src={logo} alt="Logo doanh nghiệp" style={{display:"block",width:"100%",maxHeight:90,objectFit:"contain",background:"#fff",borderRadius:6,marginBottom:0}}/>}{!(logo&&/^data:image\/(png|jpeg);base64,/.test(logo))&&<>PHAT <b>DECORS</b><small>SMART LIVING · SMART ENERGY</small></>}</div>{groups.map(([group,...items])=><section key={group}><h3>{group}</h3>{items.map(item=><button key={item} aria-current={page===item?'page':undefined} className={page===item?'active':''} onClick={()=>navigate(item)}><span className="nav-icon" aria-hidden="true">{icons[item]??'·'}</span>{item}</button>)}</section>)}</aside>
- <main><header className="workspace-navbar"><button className="menu" onClick={()=>setOpen(!open)} aria-label="Menu" aria-expanded={open}>☰</button><button type="button" className="navbar-brand" aria-label="Về tổng quan" onClick={()=>navigate('Dashboard')}>PHAT <span>DECORS</span></button>
+ <main className={officePage?"workspace-office":undefined}><header ref={navbar} className="workspace-navbar"><button className="menu" onClick={()=>setOpen(!open)} aria-label="Menu" aria-expanded={open}>☰</button><button type="button" className="navbar-brand" aria-label="Về tổng quan" onClick={()=>navigate('Dashboard')}>PHAT <span>DECORS</span></button>
  <ModuleSearch groups={groups} onNavigate={item=>{navigate(item);window.scrollTo(0,0)}}/>
  <div className="navbar-account"><OfficeNotifications key={session.token} token={session.token}/>
  <button type="button" className="navbar-icon" onClick={toggleTheme} aria-label={dark?'Giao diện sáng':'Giao diện tối'} title={dark?'Giao diện sáng':'Giao diện tối'}>
@@ -135,5 +148,5 @@ function ProductImagePreview({src,name,sku}:{src:string;name:string;sku:string})
  const dialog=useRef<HTMLDialogElement>(null);
  const [hover,H]=useState<{left:number;top:number}|null>(null);
  useEffect(()=>{const clear=()=>H(null);window.addEventListener('scroll',clear,true);window.addEventListener('resize',clear);return()=>{window.removeEventListener('scroll',clear,true);window.removeEventListener('resize',clear)}},[]);
- return <><button type="button" aria-label={'Phóng to ảnh '+name} style={{padding:0,margin:0,border:0,background:'transparent',cursor:'zoom-in',width:56,height:56,display:'inline-flex',alignItems:'center',justifyContent:'center'}} onPointerEnter={e=>{if(e.pointerType!=='mouse')return;const r=e.currentTarget.getBoundingClientRect();const w=Math.min(300,window.innerWidth-24);H({left:Math.max(12,Math.min(window.innerWidth-w-12,r.right+12)),top:Math.max(12,Math.min(window.innerHeight-w-12,r.top))})}} onPointerLeave={()=>H(null)} onClick={()=>{H(null);dialog.current?.showModal()}}><img src={src} alt={name} width={56} height={56} loading="lazy" style={{objectFit:'contain',maxWidth:'100%'}}/></button>{hover&&<div aria-hidden="true" style={{position:'fixed',left:hover.left,top:hover.top,width:'min(300px,calc(100vw - 24px))',height:'min(300px,calc(100vw - 24px))',zIndex:1000,pointerEvents:'none',background:'white',border:'1px solid #dce3eb',borderRadius:12,padding:10,boxShadow:'0 12px 40px #0003'}}><img src={src} alt="" style={{width:'100%',height:'100%',maxWidth:'none',maxHeight:'none',objectFit:'contain'}}/></div>}<dialog ref={dialog} aria-label={'Ảnh sản phẩm '+name} onClick={e=>{if(e.target===e.currentTarget)dialog.current?.close()}} style={{width:'min(760px,94vw)',maxHeight:'90dvh',padding:0,border:'1px solid var(--border)',borderRadius:16,background:'var(--panel)',color:'var(--ink)',overflow:'auto'}}><div style={{padding:16}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'start',gap:12}}><div><strong>{name}</strong><p>SKU: {sku}</p></div><button type="button" aria-label="Đóng ảnh" onClick={()=>dialog.current?.close()}>✕</button></div><img src={src} alt={name} style={{display:'block',width:'100%',height:'min(65dvh,560px)',maxWidth:'none',maxHeight:'none',objectFit:'contain',background:'white',borderRadius:10}}/></div></dialog></>
+ return <><button type="button" aria-label={'Phóng to ảnh '+name} className="catalog-thumbnail" onPointerEnter={e=>{if(e.pointerType!=='mouse')return;const r=e.currentTarget.getBoundingClientRect();const w=Math.min(300,window.innerWidth-24);H({left:Math.max(12,Math.min(window.innerWidth-w-12,r.right+12)),top:Math.max(12,Math.min(window.innerHeight-w-12,r.top))})}} onPointerLeave={()=>H(null)} onClick={()=>{H(null);dialog.current?.showModal()}}><img src={src} alt={name} width={56} height={56} loading="lazy"/></button>{hover&&<div aria-hidden="true" style={{position:'fixed',left:hover.left,top:hover.top,width:'min(300px,calc(100vw - 24px))',height:'min(300px,calc(100vw - 24px))',zIndex:1000,pointerEvents:'none',background:'white',border:'1px solid #dce3eb',borderRadius:12,padding:10,boxShadow:'0 12px 40px #0003'}}><img src={src} alt="" style={{width:'100%',height:'100%',maxWidth:'none',maxHeight:'none',objectFit:'contain'}}/></div>}<dialog ref={dialog} aria-label={'Ảnh sản phẩm '+name} onClick={e=>{if(e.target===e.currentTarget)dialog.current?.close()}} style={{width:'min(760px,94vw)',maxHeight:'90dvh',padding:0,border:'1px solid var(--border)',borderRadius:16,background:'var(--panel)',color:'var(--ink)',overflow:'auto'}}><div style={{padding:16}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'start',gap:12}}><div><strong>{name}</strong><p>SKU: {sku}</p></div><button type="button" aria-label="Đóng ảnh" onClick={()=>dialog.current?.close()}>✕</button></div><img src={src} alt={name} style={{display:'block',width:'100%',height:'min(65dvh,560px)',maxWidth:'none',maxHeight:'none',objectFit:'contain',background:'white',borderRadius:10}}/></div></dialog></>
 }
