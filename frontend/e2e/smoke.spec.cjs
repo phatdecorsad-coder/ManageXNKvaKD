@@ -45,9 +45,11 @@ test('admin desktop navigation, catalog creation and export',async({page})=>{
  const download=page.waitForEvent('download');
  await page.getByRole('button',{name:'Xuất Excel danh mục'}).click();
  expect((await download).suggestedFilename()).toMatch(/\.xlsx$/);
- await page.getByRole('button',{name:'Giao diện tối'}).click();
  await expect(page.locator('.shell')).toHaveClass(/dark/);
  await page.getByRole('button',{name:'Giao diện sáng'}).click();
+ await expect(page.locator('.shell')).not.toHaveClass(/dark/);
+ await page.getByRole('button',{name:'Giao diện tối'}).click();
+ await expect(page.locator('.shell')).toHaveClass(/dark/);
  await page.getByRole('button',{name:'Đăng xuất'}).click();
  await expect(page.getByRole('button',{name:'Đăng nhập',exact:true})).toBeVisible();
 });
@@ -467,4 +469,46 @@ test('admin corrects an expense, full payment and cash account from the finance 
  page.once('dialog',dialog=>dialog.accept());
  await page.getByRole('button',{name:'Xóa tài khoản CI-FIN-WEB',exact:true}).click();
  await expect(page.getByRole('button',{name:'Sửa tài khoản CI-FIN-WEB',exact:true})).toHaveCount(0);
+});
+
+test('workspace order and partner filters reflect the displayed records',async({page,request})=>{
+ const api='http://127.0.0.1:3001/api/';
+ const email='browser-ci@example.invalid',password='Browser-CI-password-123';
+ const login=await request.post(api+'auth/login',{data:{email,password}});
+ expect(login.ok()).toBeTruthy();
+ const {token}=await login.json();
+ async function write(path,data){
+  const response=await request.post(api+path,{data,headers:{Authorization:'Bearer '+token}});
+  expect(response.ok(),await response.text()).toBeTruthy();
+  return response.json();
+ }
+ const partner=await write('partners',{code:'UI-FILTER-P',name:'Đối tác lọc giao diện',supplier:true,customer:true,country:'Việt Nam'});
+ const product=await write('products',{sku:'UI-FILTER-SKU',name:'Sản phẩm lọc giao diện'});
+ await write('orders',{code:'UI-FILTER-ORDER',direction:'IMPORT',partnerId:partner.id,currency:'VND',exchangeRate:'1',
+  lines:[{productId:product.id,quantity:'1',unitPrice:'50000'}],
+ });
+ await page.goto('http://127.0.0.1:3000');
+ await page.getByLabel('Email').fill(email);
+ await page.getByLabel('Mật khẩu',{exact:true}).fill(password);
+ await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+ await expect(page.locator('.shell')).toHaveClass(/dark/);
+ const nav=page.getByRole('complementary',{name:'Điều hướng chính'});
+ await nav.getByRole('button',{name:'Nhập khẩu',exact:true}).click();
+ await expect(page.getByLabel('Tổng quan đơn hàng trên trang hiện tại')).toContainText('Tổng thanh toán trên trang');
+ await page.getByRole('searchbox',{name:'Tìm đơn trên trang hiện tại'}).fill('UI-FILTER-ORDER');
+ const order=page.getByRole('row',{name:/UI-FILTER-ORDER/});
+ await expect(order).toBeVisible();
+ await page.getByRole('button',{name:'Đang vận chuyển',exact:true}).click();
+ await expect(order).toHaveCount(0);
+ await page.getByRole('button',{name:'Nháp',exact:true}).click();
+ await expect(order).toBeVisible();
+ await nav.getByRole('button',{name:'Nhà cung cấp',exact:true}).click();
+ await page.getByRole('searchbox',{name:'Tìm nhà cung cấp'}).fill('UI-FILTER-P');
+ await page.getByRole('button',{name:/^Trong nước/}).click();
+ await page.getByRole('button',{name:'Xem UI-FILTER-P',exact:true}).click();
+ const detail=page.getByRole('dialog',{name:'Đối tác lọc giao diện'});
+ await expect(detail).toContainText('Việt Nam');
+ await detail.getByRole('button',{name:'Đóng'}).click();
+ await page.getByRole('button',{name:/^Quốc tế/}).click();
+ await expect(page.getByRole('button',{name:'Xem UI-FILTER-P',exact:true})).toHaveCount(0);
 });
