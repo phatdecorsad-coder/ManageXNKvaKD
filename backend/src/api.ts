@@ -144,6 +144,7 @@ export class ApiController {
  @Get('products/:id/image') async productImage(@Headers('authorization') h:string,@Param('id') id:string){return catalog.image(await checkedToken(h),id);}
  @Put('products/:id/image') async saveProductImage(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return catalog.saveImage(await checkedToken(h),id,b);}
  @Post('products') async createProduct(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return catalog.save(await checkedToken(h),b);}
+ @Post('purchase-products') async purchaseProduct(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return catalog.createPurchaseProduct(await checkedToken(h),b??{});}
  @Post('products/import') async importProducts(@Headers('authorization') h:string,@Body() b:unknown){return catalog.importProducts(await checkedToken(h),b);}
  @Put('products/:id') async updateProduct(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return catalog.save(await checkedToken(h),b,id);}
  @Get('partners/:kind') async partners(@Headers('authorization') h:string,@Param('kind') k:'supplier'|'customer'){return catalog.partners(await checkedToken(h),k);}
@@ -157,7 +158,7 @@ export class ApiController {
  @Put('orders/:id/financials') async updateOrderFinancials(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.updateFinancials(await checkedToken(h),id,b);}
  @Delete('orders/:id') async deleteDraftOrder(@Headers('authorization') h:string,@Param('id') id:string){return trade.deleteDraft(await checkedToken(h),id);}
  @Put('orders/:id') async updateDraftOrder(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.updateDraft(await checkedToken(h),id,b);}
- @Get('warehouse-orders') async warehouseOrders(@Headers('authorization') h:string,@Query('direction') d:string,@Query('page') p='1'){return inventory.orders(await checkedToken(h),d,Number(p));}
+ @Get('warehouse-orders') async warehouseOrders(@Headers('authorization') h:string,@Query('direction') d:string,@Query('page') p='1',@Query('orderId') id?:string){return inventory.orders(await checkedToken(h),d,Number(p),id);}
  @Get('warehouses') async warehouses(@Headers('authorization') h:string){return inventory.warehouses(await checkedToken(h));}
  @Post('warehouses/import') async importWarehouses(@Headers('authorization') h:string,@Body() b:unknown){return inventory.importWarehouses(await checkedToken(h),b);}
  @Post('inventory/opening/import') async importOpening(@Headers('authorization') h:string,@Body() b:unknown){return inventory.importOpening(await checkedToken(h),b);}

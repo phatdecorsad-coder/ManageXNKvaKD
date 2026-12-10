@@ -1,3 +1,4 @@
+import {isPurchase} from './trade-direction';
 import { hasOrderFinancialFields, orderTotals, parseOrderFinancials, validateOrderTotal } from './order-totals';
 import {quotationDefaults} from './quotation-defaults';
 import {periodGuard,monthOf} from './period';
@@ -67,7 +68,7 @@ export class TradeService {
   return this.db.$transaction(async tx=>{
    const order=await tx.tradeOrder.findUnique({where:{id},include:{partner:{select:{name:true,address:true,phone:true,email:true}},
     lines:{include:{product:{select:{sku:true,name:true,origin:true,unit:true,imageUrl:true}}}}}});
-   if(!order||order.direction==='IMPORT'||order.status==='CANCELLED')throw new NotFoundException('Báo giá không khả dụng.');
+   if(!order||isPurchase(order.direction)||order.status==='CANCELLED')throw new NotFoundException('Báo giá không khả dụng.');
    this.checkDirection(actor.role,order.direction);
    if(input!==undefined){
     const fields:Record<string,number>={companyName:500,taxCode:80,companyAddress:500,companyContact:500,title:180,
@@ -128,6 +129,10 @@ export class TradeService {
    const order=await tx.tradeOrder.findUnique({where:{id},include:{lines:true,payments:true}});
    if(!order||order.status==='CANCELLED') throw new BadRequestException('Đơn không hợp lệ hoặc đã hủy');
    if(order.recognizedAt) await periodGuard(tx,monthOf(order.recognizedAt));
+   if(order.direction==='DOMESTIC_PURCHASE'&&
+    !orderTotals(order).otherChargesTotal.eq(orderTotals({...order,...data}).otherChargesTotal)&&
+    await tx.stockMovement.count({where:{line:{orderId:id}}}))
+    throw new BadRequestException('Đã ghi sổ nhập kho. Không thể đổi tổng khoản cộng đang tính trong giá vốn.');
    const totals=validateOrderTotal({...order,...data});
    const paid=order.payments.reduce((sum,payment)=>sum.plus(payment.amountVnd),new Prisma.Decimal(0));
    if(totals.payableTotal.lt(paid)) throw new BadRequestException('Tổng thanh toán thấp hơn số đã thanh toán');
@@ -152,7 +157,7 @@ export class TradeService {
    }}}});
    if(!order||!['DRAFT','TRANSIT'].includes(order.status))throw new BadRequestException('Chỉ có thể hoàn tất đơn nháp hoặc đang vận chuyển.');
    this.checkDirection(user.role,order.direction);
-   const inbound=order.direction==='IMPORT',kind=inbound?'nhập':'xuất';
+   const inbound=isPurchase(order.direction),kind=inbound?'nhập':'xuất';
    const discrepancies:string[]=[],issues:string[]=[];
    let latest='';
    for(const line of order.lines){
@@ -216,7 +221,7 @@ export class TradeService {
  const currency=str(input.currency,3).toUpperCase();
  if(!/^[A-Z]{3}$/.test(currency)) throw new BadRequestException('Invalid currency');
  const exchangeRate=decimal(input.exchangeRate,6,true);
- if((currency==='VND'&&!exchangeRate.eq(1))||(direction==='DOMESTIC'&&currency!=='VND')) throw new BadRequestException('Invalid currency/rate');
+ if((currency==='VND'&&!exchangeRate.eq(1))||(['DOMESTIC','DOMESTIC_PURCHASE'].includes(direction)&&currency!=='VND')) throw new BadRequestException('Invalid currency/rate');
  if(!Array.isArray(input.lines)||input.lines.length<1||input.lines.length>500) throw new BadRequestException('Invalid order lines');
  const lines=input.lines.map((l:Record<string,unknown>)=>{
   if(!l||typeof l!=='object'||Array.isArray(l)) throw new BadRequestException('Invalid line');
@@ -240,7 +245,7 @@ export class TradeService {
   ]);
   if(logistics||shipments||payments||documents) throw new BadRequestException('Đơn đã phát sinh nghiệp vụ liên quan, không thể sửa');
   const partner=await tx.partner.findUnique({where:{id:partnerId}});
-  if(!partner||(direction==='IMPORT'?!partner.supplier:!partner.customer)) throw new BadRequestException('Invalid partner');
+  if(!partner||(isPurchase(direction)?!partner.supplier:!partner.customer)) throw new BadRequestException('Invalid partner');
   if(!order.orderTaxRate.isZero()||order.otherCharges!==null) validateOrderTotal({...order,exchangeRate,lines});
   await tx.orderLine.deleteMany({where:{orderId:id}});
   const result=await tx.tradeOrder.update({where:{id},data:{code,partnerId,currency,exchangeRate,incoterm,dueAt:date(input.dueAt),lines:{create:lines}},include:{lines:true}});
@@ -256,7 +261,7 @@ export class TradeService {
  const currency=str(input.currency,3).toUpperCase();
  if(!/^[A-Z]{3}$/.test(currency)) throw new BadRequestException('Invalid currency');
  const exchangeRate=decimal(input.exchangeRate,6,true);
- if(currency==='VND'&&!exchangeRate.eq(1)||direction==='DOMESTIC'&&currency!=='VND') throw new BadRequestException('Invalid currency/rate');
+ if(currency==='VND'&&!exchangeRate.eq(1)||['DOMESTIC','DOMESTIC_PURCHASE'].includes(direction)&&currency!=='VND') throw new BadRequestException('Invalid currency/rate');
  if(!Array.isArray(input.lines)||input.lines.length<1||input.lines.length>500) throw new BadRequestException('Invalid order lines');
  const lines=input.lines.map((l:Record<string,unknown>)=>{
  if(!l||typeof l!=='object') throw new BadRequestException('Invalid line');
@@ -269,7 +274,7 @@ export class TradeService {
  const partnerId=str(input.partnerId);
  return this.db.$transaction(async tx=>{
  const partner=await tx.partner.findUnique({where:{id:partnerId}});
- if(!partner||(direction==='IMPORT'?!partner.supplier:!partner.customer)) throw new BadRequestException('Invalid partner');
+ if(!partner||(isPurchase(direction)?!partner.supplier:!partner.customer)) throw new BadRequestException('Invalid partner');
  const order=await tx.tradeOrder.create({data:{code:str(input.code,100),direction,partnerId,currency,exchangeRate,incoterm,dueAt:date(input.dueAt),lines:{create:lines}},include:{lines:true}});
  await tx.audit.create({data:{userId:u.id,action:'CREATE_DRAFT',entity:'TradeOrder',entityId:order.id}});
  return this.withTotals(order);

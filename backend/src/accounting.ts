@@ -1,3 +1,4 @@
+import {isPurchase,purchaseDirections} from './trade-direction';
 import { orderTotals } from './order-totals';
 import {cashPost} from './cash';
 import {periodGuard,monthOf} from './period';
@@ -41,12 +42,12 @@ export class AccountingService {
  await this.auth(token,'read');
  if(!Number.isSafeInteger(page)||page<1||page>100000) throw new BadRequestException('Invalid page');
  if(!['ALL','PAYABLE','RECEIVABLE'].includes(type))throw new BadRequestException('Invalid balance type');
- const orders=await this.db.tradeOrder.findMany({where:{status:'COMPLETED',...(type==='PAYABLE'?{direction:'IMPORT' as const}:type==='RECEIVABLE'?{direction:{in:['EXPORT','DOMESTIC'] as ('EXPORT'|'DOMESTIC')[]}}:{})},include:{lines:true,payments:true,partner:true},orderBy:{id:'asc'},skip:(page-1)*50,take:50});
+ const orders=await this.db.tradeOrder.findMany({where:{status:'COMPLETED',...(type==='PAYABLE'?{direction:{in:purchaseDirections}}:type==='RECEIVABLE'?{direction:{in:['EXPORT','DOMESTIC'] as ('EXPORT'|'DOMESTIC')[]}}:{})},include:{lines:true,payments:true,partner:true},orderBy:{id:'asc'},skip:(page-1)*50,take:50});
  return orders.map(o=>{
  const amount=orderTotals(o).payableTotal;
  const paid=o.payments.reduce((s,p)=>s.plus(p.amountVnd),zero);
  const remaining=amount.minus(paid);
- return {id:o.id,code:o.code,partner:o.partner.name,type:o.direction==='IMPORT'?'PAYABLE':'RECEIVABLE',amount,paid,remaining,dueAt:o.dueAt,overdue:remaining.gt(0)&&!!o.dueAt&&new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(o.dueAt)<new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date())};
+ return {id:o.id,code:o.code,partner:o.partner.name,type:isPurchase(o.direction)?'PAYABLE':'RECEIVABLE',amount,paid,remaining,dueAt:o.dueAt,overdue:remaining.gt(0)&&!!o.dueAt&&new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(o.dueAt)<new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date())};
  });
  }
  async paymentHistory(token:string,orderId:string){await this.auth(token,'read');return this.db.payment.findMany({where:{orderId},orderBy:[{date:'desc'},{id:'desc'}]});}
@@ -61,7 +62,7 @@ export class AccountingService {
  const paid=order.payments.reduce((s,p)=>s.plus(p.amountVnd),zero);
  if(paid.plus(amountVnd).gt(total)) throw new BadRequestException('Payment exceeds order balance');
  const p=await tx.payment.create({data:{reference:required(input.reference,100),orderId:order.id,date:validDate(input.date),amountVnd}});
- await cashPost(tx,{accountId:required(input.accountId),reference:'PAY:'+p.reference,date:p.date,amount:order.direction==='IMPORT'?amountVnd.neg():amountVnd,description:'Order '+order.code,source:'PAYMENT',sourceId:p.id});
+ await cashPost(tx,{accountId:required(input.accountId),reference:'PAY:'+p.reference,date:p.date,amount:isPurchase(order.direction)?amountVnd.neg():amountVnd,description:'Order '+order.code,source:'PAYMENT',sourceId:p.id});
  await tx.audit.create({data:{userId:u.id,action:'POST_PAYMENT',entity:'Payment',entityId:p.id}});
  return p;
  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});

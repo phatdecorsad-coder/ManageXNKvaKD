@@ -66,7 +66,7 @@ async function workbookFor(data:QuoteData,f:QuoteFields){
  const setTail=(c:string,r:number,v:string|number|null)=>set(tail(c,r),v);
  set('C1',f.companyName);set('D2',f.taxCode?'Mã số thuế: '+f.taxCode:'');
  set('D3',f.companyAddress);set('D4',f.companyContact);
- set('A7',f.title);sheet.mergeCells('A8:I8');set('A8',f.configuration);
+ set('A7',f.title);sheet.getCell('A7').alignment={horizontal:'center',vertical:'middle',wrapText:true};sheet.mergeCells('A8:I8');set('A8',f.configuration);
  set('C10',f.customer);set('C11',f.address);set('C12',f.contact);
  set('H10',f.code);set('H11',asDate(f.date));set('H12',f.staff);set('H13',f.phone);set('H14',f.validity);
  set('A15',f.intro+(data.currency!=='VND'?'\nĐơn giá: '+data.currency+' · Tỷ giá: '+data.exchangeRate+' VND · Thành tiền: VND.':''));
@@ -85,6 +85,7 @@ async function workbookFor(data:QuoteData,f:QuoteFields){
   const description=override?.description||p.name;
   [i+1,p.sku,description,override?.manufacturer||p.origin||'',null,p.unit??'',value(line.quantity),value(line.unitPrice),
    value(data.grossLines[i])].forEach((v,j)=>{sheet.getRow(row).getCell(j+1).value=v});
+  sheet.getCell('C'+row).alignment={...sheet.getCell('C'+row).alignment,wrapText:true};
   sheet.getCell('G'+row).numFmt='#,##0.####';
   sheet.getCell('H'+row).numFmt='#,##0.####';
   sheet.getCell('I'+row).numFmt='#,##0.00';
@@ -186,17 +187,25 @@ export async function printQuotation(data:QuoteData,fields:QuoteFields){
   doc.documentElement.lang='vi';
   const style=doc.createElement('style');
   style.textContent=`
-   @page{size:A4 portrait;margin:9mm}body{margin:auto;color:#111;max-width:192mm;font-family:"Times New Roman",serif}
-   table{border-collapse:collapse;width:100%;table-layout:fixed}
+   @page{size:A4 portrait;margin:9mm}
+   body{margin:auto;color:#111;max-width:192mm;font-family:"Times New Roman",serif}
+   table{border-collapse:collapse;width:100%;table-layout:fixed;margin:0}
+   thead{display:table-header-group}
+   @media print{body{width:192mm;max-width:none;margin:0}.quote-title{break-after:avoid}}
    td{padding:3px;vertical-align:middle;white-space:pre-line;overflow-wrap:anywhere;box-sizing:border-box}
    tr{break-inside:avoid}img{display:block;object-fit:contain;margin:auto}.logo{width:90px;height:90px}.product{width:42px;height:42px}
    .logo-slot{padding:0;text-align:center}@media print{*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
   `;
   doc.head.append(style);
-  const table=doc.createElement('table'), cols=doc.createElement('colgroup');
+
   const weights=Array.from({length:9},(_,i)=>sheet.getColumn(i+1).width??10), total=weights.reduce((a,b)=>a+b,0);
-  for(const weight of weights){const col=doc.createElement('col');col.style.width=(weight*100/total)+'%';cols.append(col)}
-  table.append(cols);doc.body.append(table);
+  function table(){
+   const result=doc.createElement('table'),cols=doc.createElement('colgroup');
+   for(const weight of weights){const col=doc.createElement('col');col.style.width=(weight*100/total)+'%';cols.append(col)}
+   result.append(cols);doc.body.append(result);return result;
+  }
+  const heading=table().createTBody(),itemTable=table(),itemHead=itemTable.createTHead(),items=itemTable.createTBody(),tailTable=table().createTBody();
+  const tailStart=last-18;
   const merges=new Map<string,{colSpan:number;rowSpan:number}>();
   const covered=new Set<string>();
   for(const span of [...sheet.model.merges,'A1:B5']){
@@ -207,7 +216,9 @@ export async function printQuotation(data:QuoteData,fields:QuoteFields){
   }
   for(let r=1;r<=last;r++){
    const row=sheet.getRow(r);if(row.hidden)continue;
-   const tr=table.insertRow();tr.style.height=(row.height??14)+'pt';
+   const section=r<16?heading:r===16?itemHead:r<tailStart?items:tailTable;
+   const tr=section.insertRow();tr.style.height=(row.height??14)+'pt';
+   if(r===7)tr.className='quote-title';
    for(let c=1;c<=9;c++){
     const key=r+':'+c;if(covered.has(key))continue;
     const td=printCell(doc,row.getCell(c),r,c,images);

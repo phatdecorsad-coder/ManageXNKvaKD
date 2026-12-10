@@ -23,6 +23,7 @@ enum Direction {
   IMPORT
   EXPORT
   DOMESTIC
+  DOMESTIC_PURCHASE
 }
 model User {
  officeNotifications OfficeNotification[]
