@@ -3,6 +3,7 @@ import {useEffect,useState,type FormEvent} from 'react';
 import {request} from './api-client';
 import {catalogPrice} from './catalog-price';
 import ExportButtons from './export-buttons';
+import CatalogDialog from './catalog-dialog';
 
 type Order={id:string;code:string;status:string;lines:{id:string;product:{sku:string;name:string}}[]};
 type Cost={
@@ -24,6 +25,7 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
  const [direction,setDirection]=useState('IMPORT'),[orders,setOrders]=useState<Order[]>([]);
  const [page,setPage]=useState(1),[id,setId]=useState(''),[revision,setRevision]=useState(0);
  const [costs,setCosts]=useState<Cost[]>([]),[fees,setFees]=useState<Fee[]>([]);
+ const [feeOpen,setFeeOpen]=useState(false);
  const [fee,setFee]=useState(emptyFee),[feeId,setFeeId]=useState('');
  const [line,setLine]=useState<Cost|null>(null),[tax,setTax]=useState<Record<string,string>>({});
  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
@@ -53,7 +55,7 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
  },[id,token,logistics,revision]);
 
  function selectOrder(next:string){
-  setId(next);setLine(null);setFeeId('');setFee(emptyFee);
+  setId(next);setLine(null);setFeeOpen(false);setFeeId('');setFee(emptyFee);
   setCosts([]);setFees([]);setError('');setNotice('');
  }
  function editTax(cost:Cost){
@@ -63,7 +65,7 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
   ])));
  }
  function editFee(row:Fee){
-  setFeeId(row.id);
+  setFeeId(row.id);setFeeOpen(true);
   setFee({date:dateFormat.format(new Date(row.date)),description:row.description,amountVnd:row.amountVnd});
   setError('');setNotice('');
  }
@@ -86,7 +88,7 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
   void mutate(async()=>{
    const input={orderId:id,date:fee.date+'T00:00:00+07:00',description:fee.description,amountVnd:catalogPrice(fee.amountVnd)};
    await request(feeId?'logistics/'+feeId:'logistics',token,input,feeId?'PUT':'POST',true);
-   setFeeId('');setFee(emptyFee);
+   setFeeOpen(false);setFeeId('');setFee(emptyFee);
   },feeId?'Đã cập nhật chi phí logistics.':'Đã thêm chi phí logistics.');
  }
  function saveTax(e:FormEvent){
@@ -108,7 +110,7 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
  return <div className="panel">
   <ExportButtons name={mode+'-'+(order?.code??'')} scope="Đơn hàng đã chọn" rows={logistics?
    [['Ngày','Nội dung','Chi phí VNĐ'],...fees.map(f=>[f.date,f.description,f.amountVnd])]:[columns,...costRows]}/>
-  {error&&<p role="alert">{error}</p>}
+  {error&&!line&&!feeOpen&&<p role="alert">{error}</p>}
   {notice&&<p role="status">{notice}</p>}
   {logistics&&<label>Loại đơn<select aria-label="Loại đơn" value={direction} disabled={busy} onChange={e=>{setDirection(e.target.value);setOrders([]);selectOrder('');setPage(1)}}>
    <option value="IMPORT">Nhập khẩu</option><option value="EXPORT">Xuất khẩu</option>
@@ -120,13 +122,15 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
   <button disabled={busy||orders.length<50} onClick={()=>{selectOrder('');setPage(v=>v+1)}}>Sau</button>
   {id&&write&&!canEdit&&<p>Chi phí chỉ được thay đổi với đơn nháp hoặc đang vận chuyển, trước khi khóa giá vốn.</p>}
   {id&&logistics&&<>
-   {canEdit&&<form onSubmit={saveFee}>
+   {canEdit&&<button type="button" className="module-primary" disabled={busy} onClick={()=>{setFeeId('');setFee(emptyFee);setError('');setFeeOpen(true)}}>Thêm chi phí</button>}
+   {canEdit&&feeOpen&&<CatalogDialog title={feeId?'Sửa chi phí logistics':'Thêm chi phí logistics'} busy={busy} onClose={()=>setFeeOpen(false)}>
+    <form onSubmit={saveFee}>{error&&<p role="alert">{error}</p>}
     <label>Ngày<input required type="date" value={fee.date} onChange={e=>setFee({...fee,date:e.target.value})}/></label>
     <label>Nội dung<input required maxLength={1000} value={fee.description} onChange={e=>setFee({...fee,description:e.target.value})}/></label>
     <label>Chi phí VNĐ (không gồm VAT được khấu trừ)<input required inputMode="decimal" placeholder="Ví dụ 500.000" value={fee.amountVnd} onChange={e=>setFee({...fee,amountVnd:e.target.value})}/></label>
-    <button disabled={busy}>{feeId?'Lưu chi phí':'Thêm chi phí'}</button>
-    {feeId&&<button type="button" disabled={busy} onClick={()=>{setFeeId('');setFee(emptyFee)}}>Hủy sửa</button>}
-   </form>}
+    <button disabled={busy}>Lưu chi phí</button>
+    <button type="button" disabled={busy} onClick={()=>setFeeOpen(false)}>Hủy</button>
+   </form></CatalogDialog>}
    <table><thead><tr><th>Ngày</th><th>Nội dung</th><th>Chi phí VNĐ</th>{canEdit&&<th>Thao tác</th>}</tr></thead>
     <tbody>{fees.map(f=><tr key={f.id}>
      <td>{new Date(f.date).toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})}</td>
@@ -151,8 +155,8 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
      </td>}
     </tr>)}
    </tbody></table></div>
-   {line&&taxMode&&<form onSubmit={saveTax}>
-    <h3>{name(line.lineId)}</h3>
+   {line&&taxMode&&<CatalogDialog title={'Thuế nhập khẩu · '+name(line.lineId)} busy={busy} onClose={()=>setLine(null)}>
+   <form onSubmit={saveTax}>{error&&<p role="alert">{error}</p>}
     {taxFields.map(([key,label])=><label key={key}>{label}
      <input required type={isRate(key)?'number':'text'} inputMode="decimal" min={isRate(key)?'0':undefined}
       max={key==='vatRate'?'100':undefined} step={isRate(key)?'0.0001':undefined} value={tax[key]??''}
@@ -166,7 +170,7 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
      <p>Trị giá bằng 0 làm thuế nhập khẩu bằng 0. VAT nhập khẩu cũng bằng 0 nếu thuế khác bằng 0.</p>}
     <button disabled={busy}>Lưu thuế</button>
     <button type="button" disabled={busy} onClick={()=>setLine(null)}>Hủy</button>
-   </form>}
+   </form></CatalogDialog>}
    <p>Giá vốn dự kiến gồm tiền hàng sau giảm giá, logistics phân bổ, thuế nhập khẩu, thuế khác và VAT không được khấu trừ. Dòng chưa nhập thuế chỉ tính tiền hàng và logistics. Hệ thống giữ nguyên đơn giá mua trên đơn.</p>
   </>}
  </div>

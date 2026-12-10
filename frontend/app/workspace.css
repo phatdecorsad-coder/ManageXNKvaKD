@@ -117,3 +117,34 @@
 @media(max-width:760px){
  .shell>main>header {gap:6px;padding-inline:12px}
 }
+
+/* Dialogs share a fixed heading and scroll the input area on small screens. */
+.shell dialog.catalog-dialog {
+ width:min(760px,calc(100% - 28px));max-height:min(88dvh,920px);
+ padding:0;overflow:hidden;border-radius:15px;background:var(--panel);color:var(--ink);
+ border:1px solid var(--border);box-shadow:0 26px 90px #04091070;
+}
+.shell dialog.catalog-dialog.wide-dialog {width:min(1040px,calc(100% - 28px))}
+.shell dialog.catalog-dialog[open] {display:flex;flex-direction:column}
+.shell dialog.catalog-dialog::backdrop {background:#08101db5;backdrop-filter:blur(3px)}
+.shell .catalog-dialog-heading {
+ flex:none;padding:15px 20px;border-bottom:1px solid var(--border);background:var(--heading-bg)
+}
+.shell .catalog-dialog-heading h2 {font-size:1.1rem;line-height:1.35;letter-spacing:-.015em}
+.shell .catalog-dialog-heading>button {flex:none;width:38px;height:38px;margin:0;padding:0;font-size:1.45rem;line-height:1}
+.shell .catalog-dialog-body {min-height:0;padding:18px 20px 20px;overflow:auto;overscroll-behavior:contain}
+.shell .catalog-dialog-body>form {margin:0;border:0;background:transparent;padding:0;gap:12px 15px}
+.shell .catalog-dialog-body>form>:is(h3,h4,p,[role=alert]) {grid-column:1/-1;margin:0}
+.shell .catalog-dialog-body>form>fieldset {grid-column:1/-1;min-width:0;border:1px solid var(--border);border-radius:9px;padding:10px 14px;background:var(--field)}
+.shell .catalog-dialog-body fieldset legend {padding:0 7px;color:var(--accent);font-weight:650}
+.shell .catalog-dialog-body form label {margin:0}
+.shell .catalog-dialog-body form :is(input,select,textarea) {background:var(--field)}
+.shell .catalog-dialog-body form textarea {min-height:74px}
+.shell .catalog-dialog-body form>button[type=submit],.shell .catalog-dialog-body form>button:not([type]) {justify-self:start}
+.shell .catalog-dialog-body .dialog-order-line {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px 12px}
+.shell .dialog-order-line>select,.shell .dialog-order-line>p {grid-column:1/-1}
+@media(max-width:760px){
+ .shell dialog.catalog-dialog,.shell dialog.catalog-dialog.wide-dialog {width:calc(100% - 18px);max-height:92dvh}
+ .shell .catalog-dialog-heading,.shell .catalog-dialog-body {padding:12px 14px}
+ .shell .catalog-dialog-body>form,.shell .catalog-dialog-body .dialog-order-line {grid-template-columns:1fr}
+}

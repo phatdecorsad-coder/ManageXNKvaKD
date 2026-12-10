@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { request } from './api-client';
+import CatalogDialog from './catalog-dialog';
 
 export type OrderFinancials = {
   orderTaxRate: string;
@@ -67,8 +68,7 @@ export default function OrderFinancialEditor({ order, token, isImport, onClose, 
     setCharges(rows => rows.map((row, i) => i === index ? { ...row, [key]: value } : row));
   }
 
-  return <form onSubmit={save}>
-    <h3>Thuế và khoản cộng của đơn {order.code}</h3>
+  return <CatalogDialog title={'Thuế và khoản cộng của đơn '+order.code} busy={busy} onClose={onClose}><form onSubmit={save}>
     {error && <p role="alert">{error}</p>}
     {isImport && <p>Chỉ nhập thuế và khoản cộng phải trả cho nhà cung cấp. Thuế nhập khẩu và VAT nhập khẩu được ghi ở phần thuế hải quan.</p>}
     <fieldset disabled={busy}>
@@ -85,5 +85,5 @@ export default function OrderFinancialEditor({ order, token, isImport, onClose, 
       <button>Lưu tài chính</button>
       <button type="button" onClick={onClose}>Hủy</button>
     </fieldset>
-  </form>;
+  </form></CatalogDialog>;
 }

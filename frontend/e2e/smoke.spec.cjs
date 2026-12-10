@@ -349,10 +349,11 @@ test('import costing refreshes after customs and logistics changes',async({page,
  const nav=page.getByRole('complementary',{name:'Điều hướng chính'});
  await nav.getByRole('button',{name:'Logistics',exact:true}).click();
  await page.getByLabel('Đơn hàng',{exact:true}).selectOption({label:'CI-LANDED-ORDER'});
+ await page.getByRole('button',{name:'Thêm chi phí',exact:true}).click();
  await page.getByLabel('Ngày',{exact:true}).fill('2024-04-04');
  await page.getByLabel('Nội dung',{exact:true}).fill('Phí kiểm thử');
  await page.getByLabel(/Chi phí VNĐ/).fill('100.000');
- await page.getByRole('button',{name:'Thêm chi phí'}).click();
+ await page.getByRole('button',{name:'Lưu chi phí',exact:true}).click();
  await expect(page.getByRole('cell',{name:'100.000',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Sửa chi phí'}).click();
  await page.getByLabel(/Chi phí VNĐ/).fill('200.000');
@@ -368,7 +369,7 @@ test('import costing refreshes after customs and logistics changes',async({page,
  await page.getByLabel('VAT (%)',{exact:true}).fill('10');
  await page.getByLabel('VAT không khấu trừ VNĐ',{exact:true}).fill('300000');
  await page.getByRole('button',{name:'Lưu thuế'}).click();
- await expect(page.getByRole('alert').filter({hasText:'không được vượt tổng VAT nhập khẩu'})).toBeVisible();
+ await expect(page.getByRole('dialog',{name:/Thuế nhập khẩu ·/}).getByRole('alert')).toContainText('không được vượt tổng VAT nhập khẩu');
  await expect(page.locator('.action-feedback.error')).toContainText('không được vượt tổng VAT nhập khẩu');
  await page.getByLabel('VAT không khấu trừ VNĐ',{exact:true}).fill('0');
  await page.getByRole('button',{name:'Lưu thuế'}).click();
@@ -511,4 +512,40 @@ test('workspace order and partner filters reflect the displayed records',async({
  await detail.getByRole('button',{name:'Đóng'}).click();
  await page.getByRole('button',{name:/^Quốc tế/}).click();
  await expect(page.getByRole('button',{name:'Xem UI-FILTER-P',exact:true})).toHaveCount(0);
+});
+
+test('module entry forms open on demand and return to their lists',async({page})=>{
+ await page.goto('http://127.0.0.1:3000');
+ await page.getByLabel('Email').fill('browser-ci@example.invalid');
+ await page.getByLabel('Mật khẩu',{exact:true}).fill('Browser-CI-password-123');
+ await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+ const nav=page.getByRole('complementary',{name:'Điều hướng chính'});
+ for(const name of ['Nhập khẩu','Nhập nội địa','Xuất khẩu','Bán hàng nội địa']){
+  await nav.getByRole('button',{name,exact:true}).click();
+  await expect(page.getByLabel('Mã đơn',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'+ Lập đơn hàng',exact:true}).click();
+  const order=page.getByRole('dialog',{name:'Lập đơn hàng mới'});
+  await expect(order.getByLabel('Mã đơn',{exact:true})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(order).toHaveCount(0);
+ }
+ await nav.getByRole('button',{name:'Nhập xuất kho',exact:true}).click();
+ await expect(page.getByLabel('Mã kho',{exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'Thêm kho',exact:true}).click();
+ const warehouse=page.getByRole('dialog',{name:'Thêm kho'});
+ await warehouse.getByLabel('Mã kho',{exact:true}).fill('MODAL-CI-W');
+ await warehouse.getByLabel('Tên kho',{exact:true}).fill('Kho kiểm thử hộp thoại');
+ await warehouse.getByRole('button',{name:'Lưu kho',exact:true}).click();
+ await expect(warehouse).toHaveCount(0);
+ await page.getByRole('combobox',{name:'Kho',exact:true}).selectOption({label:'MODAL-CI-W · Kho kiểm thử hộp thoại'});
+ await expect(page.getByLabel('Mã phiếu dòng',{exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'Lập phiếu nhập / xuất kho',exact:true}).click();
+ const movement=page.getByRole('dialog',{name:'Lập phiếu nhập / xuất kho'});
+ await expect(movement.getByLabel('Mã phiếu dòng',{exact:true})).toBeVisible();
+ await movement.getByRole('button',{name:'Đóng',exact:true}).click();
+ await expect(movement).toHaveCount(0);
+ await nav.getByRole('button',{name:'Quỹ tiền và ngân hàng',exact:true}).click();
+ await expect(page.getByLabel('Số dư đầu kỳ VNĐ',{exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'Thêm tài khoản tiền',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'Thêm tài khoản tiền'}).getByLabel('Số dư đầu kỳ VNĐ',{exact:true})).toBeVisible();
 });
