@@ -110,10 +110,10 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
    [['Ngày','Nội dung','Chi phí VNĐ'],...fees.map(f=>[f.date,f.description,f.amountVnd])]:[columns,...costRows]}/>
   {error&&<p role="alert">{error}</p>}
   {notice&&<p role="status">{notice}</p>}
-  {logistics&&<label>Loại đơn<select value={direction} disabled={busy} onChange={e=>{setDirection(e.target.value);setOrders([]);selectOrder('');setPage(1)}}>
+  {logistics&&<label>Loại đơn<select aria-label="Loại đơn" value={direction} disabled={busy} onChange={e=>{setDirection(e.target.value);setOrders([]);selectOrder('');setPage(1)}}>
    <option value="IMPORT">Nhập khẩu</option><option value="EXPORT">Xuất khẩu</option>
   </select></label>}
-  <label>Đơn hàng<select value={id} disabled={busy} onChange={e=>selectOrder(e.target.value)}>
+  <label>Đơn hàng<select aria-label="Đơn hàng" value={id} disabled={busy} onChange={e=>selectOrder(e.target.value)}>
    <option value="">Chọn đơn</option>{orders.map(o=><option key={o.id} value={o.id}>{o.code}</option>)}
   </select></label>
   <button disabled={busy||page===1} onClick={()=>{selectOrder('');setPage(v=>v-1)}}>Trước</button>{' '}
