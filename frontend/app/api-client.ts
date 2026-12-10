@@ -33,6 +33,6 @@ export async function request<T>(path:string,token?:string,body?:unknown,method?
   throw error;
  }
 }
-export const login=(email:string,password:string)=>request<{token:string;role:string;mustChangePassword?:boolean}>('auth/login',undefined,{email,password});
+export const login=(email:string,password:string)=>request<{token:string;role:string;roles?:string[];mustChangePassword?:boolean}>('auth/login',undefined,{email,password});
 export const products=(token:string,search='',page=1,includeImages=true,orderDirection?:'IMPORT'|'EXPORT'|'DOMESTIC_PURCHASE')=>request<{items:{id:string;sku:string;name:string;category:string|null;unit:string|null;imageUrl?:string|null;orderPriceVnd?:string|null}[];total:number;page:number;size:number}>('products?search='+encodeURIComponent(search)+'&page='+page+'&images='+(includeImages?'1':'0')+(orderDirection?'&orderDirection='+orderDirection:''),token);
 export const monthly=(token:string,month:string)=>request<Record<string,unknown>>('reports/monthly?month='+encodeURIComponent(month),token);

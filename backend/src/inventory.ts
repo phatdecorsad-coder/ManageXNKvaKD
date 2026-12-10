@@ -3,7 +3,7 @@ import {periodGuard,monthOf} from './period';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { readSession } from './auth';
-import { allowed } from './access';
+import {hasRole, allowed } from './access';
 import {orderTotals} from './order-totals';
 import {merchandise,allocate,importTax,landedCost} from './finance';
 const zero = new Prisma.Decimal(0);
@@ -20,7 +20,7 @@ export class InventoryService {
  if(!id) throw new UnauthorizedException();
  const user=await this.db.user.findUnique({where:{id}});
  if(!user?.active) throw new UnauthorizedException();
- if(!allowed(user.role,'warehouse',action)) throw new ForbiddenException();
+ if(!allowed(user,'warehouse',action)) throw new ForbiddenException();
  return user;
  }
  async slipTemplate(token:string,direction:string,input?:Record<string,unknown>){
@@ -31,7 +31,7 @@ export class InventoryService {
    const setting=await this.db.setting.findUnique({where:{key}});
    return {template:setting?.value??null};
   }
-  if(user.role!=='ADMIN')throw new ForbiddenException();
+  if(!hasRole(user,'ADMIN'))throw new ForbiddenException();
   const {title,notes,leftSignature,rightSignature,columns,fontSize,showLogo}=input;
   const limits=[[title,160],[notes,2500],[leftSignature,100],[rightSignature,100]] as const;
   if(limits.some(([value,limit])=>typeof value!=='string'||value.trim().length>limit)||
@@ -107,7 +107,7 @@ export class InventoryService {
   })}));
  }
  async warehouses(token:string){await this.authorize(token,'read');return this.db.warehouse.findMany({orderBy:{code:'asc'}});}
- async createWarehouse(token:string,input:{code:string;name:string}){const u=await this.authorize(token,'write');if(u.role!=='ADMIN')throw new ForbiddenException();if(typeof input.code!=='string'||typeof input.name!=='string'||!input.code.trim()||!input.name.trim()||input.code.length>100||input.name.length>500)throw new BadRequestException('Invalid warehouse');return this.db.$transaction(async tx=>{const w=await tx.warehouse.create({data:{code:input.code.trim(),name:input.name.trim()}});await tx.audit.create({data:{userId:u.id,action:'CREATE',entity:'Warehouse',entityId:w.id}});return w;});}
+ async createWarehouse(token:string,input:{code:string;name:string}){const u=await this.authorize(token,'write');if(!hasRole(u,'ADMIN'))throw new ForbiddenException();if(typeof input.code!=='string'||typeof input.name!=='string'||!input.code.trim()||!input.name.trim()||input.code.length>100||input.name.length>500)throw new BadRequestException('Invalid warehouse');return this.db.$transaction(async tx=>{const w=await tx.warehouse.create({data:{code:input.code.trim(),name:input.name.trim()}});await tx.audit.create({data:{userId:u.id,action:'CREATE',entity:'Warehouse',entityId:w.id}});return w;});}
  async changeWarehouse(token:string,id:string,input?:{code:string;name:string}) {
   const user=await this.authorize(token,'write');
   const code=input?.code, name=input?.name;
@@ -135,7 +135,7 @@ export class InventoryService {
    if(!m) throw new BadRequestException('Không tìm thấy phiếu kho.');
    if(!await tx.audit.findFirst({where:{entity:'StockMovement',entityId:id,action:'POST_STOCK'},select:{id:true}}))
     throw new BadRequestException('Chỉ sửa hoặc xóa phiếu ghi sổ trực tiếp. Phiếu chuyển kho, kiểm kê và nhập Excel có quy trình riêng.');
-   if(!m.line&&user.role!=='ADMIN') throw new ForbiddenException();
+   if(!m.line&&!hasRole(user,'ADMIN')) throw new ForbiddenException();
    if(m.line?.order.status==='COMPLETED')
     throw new BadRequestException('Đơn liên kết đã hoàn tất. Admin có thể mở lại đơn trong module Thương mại để điều chỉnh phiếu kho.');
    if(m.line?.order.status==='CANCELLED')
@@ -164,13 +164,13 @@ export class InventoryService {
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
  async importOpening(token:string,input:unknown){
- const u=await this.authorize(token,'write');if(u.role!=='ADMIN')throw new ForbiddenException();
+ const u=await this.authorize(token,'write');if(!hasRole(u,'ADMIN'))throw new ForbiddenException();
  if(!Array.isArray(input)||input.length<1||input.length>100)throw new BadRequestException('Import 1–100 rows');
  const field=(v:unknown,max:number)=>{if(typeof v!=='string'||!v.trim()||v.trim().length>max)throw new BadRequestException('Invalid field');return v.trim();};
  const seen=new Set<string>();const rows=input.map((v:unknown)=>{if(!v||typeof v!=='object'||Array.isArray(v))throw new BadRequestException('Invalid row');const b=v as Record<string,unknown>;const sku=field(b.sku,100),warehouseCode=field(b.warehouseCode,100),key=JSON.stringify([sku,warehouseCode]);if(seen.has(key))throw new BadRequestException('Duplicate SKU/warehouse');seen.add(key);return {sku,warehouseCode,quantity:positive(field(b.quantity,40),4),unitCost:positive(field(b.unitCost,40),4)};});
  return this.db.$transaction(async tx=>{const date=new Date();await periodGuard(tx,monthOf(date));let created=0;const skipped:string[]=[];for(const row of rows){const p=await tx.product.findUnique({where:{sku:row.sku},select:{id:true}}),w=await tx.warehouse.findUnique({where:{code:row.warehouseCode},select:{id:true}});if(!p||!w)throw new BadRequestException('Unknown SKU or warehouse: '+row.sku+' / '+row.warehouseCode);const reference='OPEN:'+p.id+':'+w.id;const prior=await tx.stockMovement.findUnique({where:{reference}});if(prior){if(prior.productId===p.id&&prior.warehouseId===w.id&&prior.quantitySigned.eq(row.quantity)&&prior.unitCost.eq(row.unitCost)){skipped.push(row.sku+' / '+row.warehouseCode);continue;}throw new BadRequestException('Opening balance differs: '+row.sku);}if(await tx.stockMovement.count({where:{productId:p.id,warehouseId:w.id}}))throw new BadRequestException('Existing stock history: '+row.sku+' / '+row.warehouseCode);const m=await tx.stockMovement.create({data:{reference,productId:p.id,warehouseId:w.id,date,quantitySigned:row.quantity,unitCost:row.unitCost}});await tx.audit.create({data:{userId:u.id,action:'IMPORT_OPENING',entity:'StockMovement',entityId:m.id}});created++;}return {created,skipped};},{timeout:30000,isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
- async importWarehouses(token:string,input:unknown){const u=await this.authorize(token,'write');if(u.role!=='ADMIN')throw new ForbiddenException();if(!Array.isArray(input)||input.length<1||input.length>100)throw new BadRequestException('Import 1–100 warehouses');const seen=new Set<string>();const rows=input.map((v:unknown)=>{if(!v||typeof v!=='object')throw new BadRequestException('Invalid row');const b=v as Record<string,unknown>;if(typeof b.code!=='string'||typeof b.name!=='string'||!b.code.trim()||!b.name.trim()||b.code.length>100||b.name.length>500)throw new BadRequestException('Invalid warehouse');const code=b.code.trim(),name=b.name.trim();if(seen.has(code.toLowerCase()))throw new BadRequestException('Duplicate warehouse');seen.add(code.toLowerCase());return {code,name};});return this.db.$transaction(async tx=>{let created=0;const skipped:string[]=[];for(const data of rows){if(await tx.warehouse.findFirst({where:{code:{equals:data.code,mode:'insensitive'}}})){skipped.push(data.code);continue;}const w=await tx.warehouse.create({data});await tx.audit.create({data:{userId:u.id,action:'IMPORT',entity:'Warehouse',entityId:w.id}});created++;}return {created,skipped};},{timeout:30000,isolationLevel:Prisma.TransactionIsolationLevel.Serializable});}
+ async importWarehouses(token:string,input:unknown){const u=await this.authorize(token,'write');if(!hasRole(u,'ADMIN'))throw new ForbiddenException();if(!Array.isArray(input)||input.length<1||input.length>100)throw new BadRequestException('Import 1–100 warehouses');const seen=new Set<string>();const rows=input.map((v:unknown)=>{if(!v||typeof v!=='object')throw new BadRequestException('Invalid row');const b=v as Record<string,unknown>;if(typeof b.code!=='string'||typeof b.name!=='string'||!b.code.trim()||!b.name.trim()||b.code.length>100||b.name.length>500)throw new BadRequestException('Invalid warehouse');const code=b.code.trim(),name=b.name.trim();if(seen.has(code.toLowerCase()))throw new BadRequestException('Duplicate warehouse');seen.add(code.toLowerCase());return {code,name};});return this.db.$transaction(async tx=>{let created=0;const skipped:string[]=[];for(const data of rows){if(await tx.warehouse.findFirst({where:{code:{equals:data.code,mode:'insensitive'}}})){skipped.push(data.code);continue;}const w=await tx.warehouse.create({data});await tx.audit.create({data:{userId:u.id,action:'IMPORT',entity:'Warehouse',entityId:w.id}});created++;}return {created,skipped};},{timeout:30000,isolationLevel:Prisma.TransactionIsolationLevel.Serializable});}
  async movements(token:string,warehouseId:string,page=1){
   await this.authorize(token,'read');
   if(!Number.isSafeInteger(page)||page<1||page>100000)throw new BadRequestException('Trang không hợp lệ.');
@@ -210,7 +210,7 @@ export class InventoryService {
  return Array.from(map.values()).map(x=>({...x,unitCost:x.quantity.gt(0)?x.value.div(x.quantity):null}));
  }
  async reconcile(token:string,input:{reference:string;productId:string;warehouseId:string;expected:string;actual:string;reason:string;unitCost?:string}){
- const user=await this.authorize(token,'write');if(user.role!=='ADMIN')throw new ForbiddenException();
+ const user=await this.authorize(token,'write');if(!hasRole(user,'ADMIN'))throw new ForbiddenException();
  if(typeof input?.reference!=='string'||!input.reference.trim()||input.reference.trim().length>100||typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>500)throw new BadRequestException('Invalid reconciliation reference or reason');
  const parse=(v:string)=>{if(typeof v!=='string')throw new BadRequestException('Invalid count');return /^0(?:\.0{1,4})?$/.test(v)?zero:positive(v,4);};
  const expected=parse(input.expected),actual=parse(input.actual);
@@ -272,7 +272,7 @@ export class InventoryService {
  if(!domestic&&!tax)throw new BadRequestException('Chưa có dữ liệu Thuế NK cho dòng hàng này. Hãy lưu thông tin thuế trước khi nhập kho.');
  linkedCost=landedCost(goods[i],shares[i],!domestic&&tax?importTax(tax.customsValue,tax.dutyRate,tax.otherTax,tax.vatRate,tax.nonDeductibleVat).costTax:zero,line.quantity).unitCost.toDecimalPlaces(4);
  }
- } else if(user.role!=='ADMIN') throw new ForbiddenException('Unlinked adjustments require administrator');
+ } else if(!hasRole(user,'ADMIN')) throw new ForbiddenException('Unlinked adjustments require administrator');
  const rows=await tx.stockMovement.findMany({where:{productId:input.productId,warehouseId:input.warehouseId},select:{quantitySigned:true,unitCost:true}});
  const balance=rows.reduce((s,m)=>s.plus(m.quantitySigned),zero);
  const value=rows.reduce((s,m)=>s.plus(m.quantitySigned.mul(m.unitCost)),zero);

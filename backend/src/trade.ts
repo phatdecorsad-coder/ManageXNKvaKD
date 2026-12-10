@@ -4,7 +4,7 @@ import {quotationDefaults} from './quotation-defaults';
 import {periodGuard,monthOf} from './period';
 import { PrismaClient, Prisma, Direction } from '@prisma/client';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { allowed, Area, Action } from './access';
+import {hasRole, rolesFor, AccountRoles, allowed, Area, Action } from './access';
 import { readSession } from './auth';
 
 async function auth(db: PrismaClient, token: string, area: Area, action: Action) {
@@ -12,7 +12,7 @@ async function auth(db: PrismaClient, token: string, area: Area, action: Action)
  if (!id) throw new UnauthorizedException();
  const user = await db.user.findUnique({where:{id}});
  if (!user?.active) throw new UnauthorizedException();
- if (!allowed(user.role,area,action)) throw new ForbiddenException();
+ if (!allowed(user,area,action)) throw new ForbiddenException();
  return user;
 }
 function str(v: unknown, max=200): string {
@@ -56,20 +56,20 @@ export class TradeService {
  }
  async listOrders(token:string,direction:Direction,page=1) {
  const u=await auth(this.db,token,'trade','read');
- this.checkDirection(u.role,direction);
+ this.checkDirection(u,direction,'read');
  if(!Number.isSafeInteger(page)||page<1||page>100000) throw new BadRequestException('Invalid page');
  const orders=await this.db.tradeOrder.findMany({where:{direction},orderBy:{createdAt:'desc'},skip:(page-1)*50,take:50,include:{partner:true,lines:{include:{product:true}}}});
  return orders.map(order=>this.withTotals(order));
  }
  async quotation(token:string,id:string,input?:Record<string,unknown>){
   const actor=await auth(this.db,token,'trade','read');
-  if(input!==undefined&&actor.role!=='ADMIN')throw new ForbiddenException();
+  if(input!==undefined&&!hasRole(actor,'ADMIN'))throw new ForbiddenException();
   const key='order-quotation:'+id;
   return this.db.$transaction(async tx=>{
    const order=await tx.tradeOrder.findUnique({where:{id},include:{partner:{select:{name:true,address:true,phone:true,email:true}},
     lines:{include:{product:{select:{sku:true,name:true,origin:true,unit:true,imageUrl:true}}}}}});
    if(!order||isPurchase(order.direction)||order.status==='CANCELLED')throw new NotFoundException('Báo giá không khả dụng.');
-   this.checkDirection(actor.role,order.direction);
+   this.checkDirection(actor,order.direction,'read');
    if(input!==undefined){
     const fields:Record<string,number>={companyName:500,taxCode:80,companyAddress:500,companyContact:500,title:180,
      customer:500,address:500,contact:300,code:100,date:10,staff:160,phone:60,validity:120,configuration:200,
@@ -123,7 +123,7 @@ export class TradeService {
  }
  async updateFinancials(token:string,id:string,input:Record<string,unknown>) {
   const user=await auth(this.db,token,'finance','write');
-  if(user.role!=='ADMIN'&&user.role!=='ACCOUNTANT') throw new ForbiddenException();
+  if(!hasRole(user,'ADMIN')&&!hasRole(user,'ACCOUNTANT')) throw new ForbiddenException();
   const data=parseOrderFinancials(input);
   return this.db.$transaction(async tx=>{
    const order=await tx.tradeOrder.findUnique({where:{id},include:{lines:true,payments:true}});
@@ -141,9 +141,9 @@ export class TradeService {
    return this.withTotals(updated);
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
- private checkDirection(role:string,direction:Direction) {
+ private checkDirection(account:AccountRoles,direction:Direction,action:Action) {
  if(!Object.values(Direction).includes(direction)) throw new BadRequestException('Invalid direction');
- if(role==='SALES'&&direction!=='DOMESTIC'||role==='TRADE'&&direction==='DOMESTIC') throw new ForbiddenException();
+ if(!rolesFor(account).some(role=>allowed(role,'trade',action) && (role!=='SALES'||direction==='DOMESTIC') && (role!=='TRADE'||direction!=='DOMESTIC'))) throw new ForbiddenException();
  }
  async complete(token:string,id:string,input:Record<string,unknown>){
   const user=await auth(this.db,token,'trade','write');
@@ -156,7 +156,7 @@ export class TradeService {
     product:{select:{sku:true}},movements:{select:{quantitySigned:true,date:true}},
    }}}});
    if(!order||!['DRAFT','TRANSIT'].includes(order.status))throw new BadRequestException('Chỉ có thể hoàn tất đơn nháp hoặc đang vận chuyển.');
-   this.checkDirection(user.role,order.direction);
+   this.checkDirection(user,order.direction,'write');
    const inbound=isPurchase(order.direction),kind=inbound?'nhập':'xuất';
    const discrepancies:string[]=[],issues:string[]=[];
    let latest='';
@@ -182,7 +182,7 @@ export class TradeService {
  }
  async reopen(token:string,id:string,input:Record<string,unknown>){
   const user=await auth(this.db,token,'trade','write');
-  if(user.role!=='ADMIN')throw new ForbiddenException();
+  if(!hasRole(user,'ADMIN'))throw new ForbiddenException();
   if(typeof input.reason!=='string'||!input.reason.trim()||input.reason.trim().length>500)
    throw new BadRequestException('Nhập lý do mở lại đơn từ 1 đến 500 ký tự.');
   const reason=input.reason.trim();
@@ -207,7 +207,7 @@ export class TradeService {
      _count:{select:{logistics:true,shipments:true,payments:true,documents:true}},
     }});
     if(!order) throw new NotFoundException('Không tìm thấy đơn. Đơn có thể đã được xóa.');
-    this.checkDirection(user.role,order.direction);
+    this.checkDirection(user,order.direction,'write');
     if(order.status!=='DRAFT'||order.recognizedAt) {
      throw new ConflictException('Chỉ được xóa đơn đang ở trạng thái nháp.');
     }
@@ -235,7 +235,7 @@ export class TradeService {
  const u=await auth(this.db,token,'trade','write');
  if(hasOrderFinancialFields(input)) throw new BadRequestException('Dùng chức năng tài chính của đơn để lưu thuế và khoản cộng');
  const direction=input.direction as Direction;
- this.checkDirection(u.role,direction);
+ this.checkDirection(u,direction,'write');
  const currency=str(input.currency,3).toUpperCase();
  if(!/^[A-Z]{3}$/.test(currency)) throw new BadRequestException('Invalid currency');
  const exchangeRate=decimal(input.exchangeRate,6,true);
@@ -254,7 +254,7 @@ export class TradeService {
  return this.db.$transaction(async tx=>{
   const order=await tx.tradeOrder.findUnique({where:{id},include:{lines:{include:{movements:true,tax:true}}}});
   if(!order||order.status!=='DRAFT') throw new BadRequestException('Chỉ được sửa đơn đang ở trạng thái nháp');
-  this.checkDirection(u.role,order.direction);
+  this.checkDirection(u,order.direction,'write');
   if(order.direction!==direction) throw new BadRequestException('Không được thay đổi loại đơn');
   if(order.lines.some(l=>l.movements.length>0||l.tax)) throw new BadRequestException('Đơn đã phát sinh nghiệp vụ kho hoặc thuế, không thể thay đổi dòng hàng');
   const [logistics,shipments,payments,documents]=await Promise.all([
@@ -275,7 +275,7 @@ export class TradeService {
  const u=await auth(this.db,token,'trade','write');
  if(hasOrderFinancialFields(input)) throw new BadRequestException('Dùng chức năng tài chính của đơn để lưu thuế và khoản cộng');
  const direction=input.direction as Direction;
- this.checkDirection(u.role,direction);
+ this.checkDirection(u,direction,'write');
  const currency=str(input.currency,3).toUpperCase();
  if(!/^[A-Z]{3}$/.test(currency)) throw new BadRequestException('Invalid currency');
  const exchangeRate=decimal(input.exchangeRate,6,true);

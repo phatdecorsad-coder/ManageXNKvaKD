@@ -6,7 +6,7 @@ import {periodGuard,monthOf} from './period';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { readSession } from './auth';
-import { allowed } from './access';
+import {hasRole, allowed } from './access';
 const zero = new Prisma.Decimal(0);
 function money(v: unknown) {
  try {
@@ -43,11 +43,11 @@ export class AccountingService {
  if(!id) throw new UnauthorizedException();
  const user=await this.db.user.findUnique({where:{id}});
  if(!user?.active) throw new UnauthorizedException();
- if(!allowed(user.role,'finance',action)) throw new ForbiddenException();
+ if(!allowed(user,'finance',action)) throw new ForbiddenException();
  return user;
  }
  async openingList(token:string,type:string,page=1){await this.auth(token,'read');if(type!=='PAYABLE'&&type!=='RECEIVABLE'||!Number.isSafeInteger(page)||page<1||page>100000)throw new BadRequestException('Invalid filter');const rows=await this.db.openingDebt.findMany({where:{type},include:{partner:true,payments:true},orderBy:{code:'asc'},skip:(page-1)*50,take:50});return rows.map(r=>{const paid=r.payments.reduce((s,p)=>s.plus(p.amountVnd),zero),remaining=r.amount.minus(paid);return {id:r.id,code:r.code,partner:r.partner.name,amount:r.amount,paid,remaining,dueAt:r.dueAt,overdue:remaining.gt(0)&&!!r.dueAt&&new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(r.dueAt)<new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date())};});}
- async importOpening(token:string,input:unknown){const u=await this.auth(token,'write');if(u.role!=='ADMIN')throw new ForbiddenException();if(!Array.isArray(input)||input.length<1||input.length>100)throw new BadRequestException('Import 1–100 debts');const seen=new Set<string>();const rows=input.map((v:unknown)=>{if(!v||typeof v!=='object')throw new BadRequestException('Invalid row');const b=v as Record<string,unknown>,code=required(b.code,100),partnerCode=required(b.partnerCode,100),amount=money(b.amount),type=b.type;if(type!=='PAYABLE'&&type!=='RECEIVABLE'||amount.isZero()||seen.has(code))throw new BadRequestException('Invalid or duplicate debt');seen.add(code);return {code,partnerCode,amount,type:type as 'PAYABLE'|'RECEIVABLE',dueAt:b.dueAt?validDate(required(b.dueAt)):null};});return this.db.$transaction(async tx=>{const date=new Date();await periodGuard(tx,monthOf(date));let created=0;const skipped:string[]=[];for(const r of rows){const partner=await tx.partner.findUnique({where:{code:r.partnerCode}});if(!partner||(r.type==='PAYABLE'?!partner.supplier:!partner.customer))throw new BadRequestException('Invalid partner: '+r.partnerCode);const old=await tx.openingDebt.findUnique({where:{code:r.code}});if(old){if(old.partnerId!==partner.id||old.type!==r.type||!old.amount.eq(r.amount)||old.dueAt?.getTime()!==r.dueAt?.getTime())throw new BadRequestException('Existing debt differs: '+r.code);skipped.push(r.code);continue;}const d=await tx.openingDebt.create({data:{code:r.code,partnerId:partner.id,type:r.type,amount:r.amount,dueAt:r.dueAt,date}});await tx.audit.create({data:{userId:u.id,action:'IMPORT_OPENING_DEBT',entity:'OpeningDebt',entityId:d.id}});created++;}return {created,skipped};},{timeout:30000,isolationLevel:Prisma.TransactionIsolationLevel.Serializable});}
+ async importOpening(token:string,input:unknown){const u=await this.auth(token,'write');if(!hasRole(u,'ADMIN'))throw new ForbiddenException();if(!Array.isArray(input)||input.length<1||input.length>100)throw new BadRequestException('Import 1–100 debts');const seen=new Set<string>();const rows=input.map((v:unknown)=>{if(!v||typeof v!=='object')throw new BadRequestException('Invalid row');const b=v as Record<string,unknown>,code=required(b.code,100),partnerCode=required(b.partnerCode,100),amount=money(b.amount),type=b.type;if(type!=='PAYABLE'&&type!=='RECEIVABLE'||amount.isZero()||seen.has(code))throw new BadRequestException('Invalid or duplicate debt');seen.add(code);return {code,partnerCode,amount,type:type as 'PAYABLE'|'RECEIVABLE',dueAt:b.dueAt?validDate(required(b.dueAt)):null};});return this.db.$transaction(async tx=>{const date=new Date();await periodGuard(tx,monthOf(date));let created=0;const skipped:string[]=[];for(const r of rows){const partner=await tx.partner.findUnique({where:{code:r.partnerCode}});if(!partner||(r.type==='PAYABLE'?!partner.supplier:!partner.customer))throw new BadRequestException('Invalid partner: '+r.partnerCode);const old=await tx.openingDebt.findUnique({where:{code:r.code}});if(old){if(old.partnerId!==partner.id||old.type!==r.type||!old.amount.eq(r.amount)||old.dueAt?.getTime()!==r.dueAt?.getTime())throw new BadRequestException('Existing debt differs: '+r.code);skipped.push(r.code);continue;}const d=await tx.openingDebt.create({data:{code:r.code,partnerId:partner.id,type:r.type,amount:r.amount,dueAt:r.dueAt,date}});await tx.audit.create({data:{userId:u.id,action:'IMPORT_OPENING_DEBT',entity:'OpeningDebt',entityId:d.id}});created++;}return {created,skipped};},{timeout:30000,isolationLevel:Prisma.TransactionIsolationLevel.Serializable});}
  async openingHistory(token:string,id:string){
   await this.auth(token,'read');
   return this.db.$transaction(async tx=>includeCashAccount(tx,await tx.openingPayment.findMany({where:{debtId:id},orderBy:{date:'desc'}}),'OPENING_PAYMENT'),
@@ -89,7 +89,7 @@ export class AccountingService {
  }
  async changePayment(token:string,id:string,opening:boolean,input?:Record<string,unknown>){
   const user=await this.auth(token,'write');
-  if(user.role!=='ADMIN')throw new ForbiddenException();
+  if(!hasRole(user,'ADMIN'))throw new ForbiddenException();
   const data=input?{reference:required(input.reference,100),date:validDate(required(input.date)),amountVnd:money(input.amountVnd)}:null;
   if(data&&data.amountVnd.isZero())throw new BadRequestException('Số tiền thanh toán phải lớn hơn 0.');
   const source=opening?'OPENING_PAYMENT':'PAYMENT';
@@ -135,7 +135,7 @@ export class AccountingService {
  }
  async changeExpense(token:string,id:string,input?:Record<string,unknown>){
   const user=await this.auth(token,'write');
-  if(user.role!=='ADMIN')throw new ForbiddenException();
+  if(!hasRole(user,'ADMIN'))throw new ForbiddenException();
   const data=input?expenseFields(input):null;
   return this.db.$transaction(async tx=>{
    const old=await tx.operatingExpense.findUnique({where:{id}});

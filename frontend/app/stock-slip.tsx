@@ -1,4 +1,5 @@
 'use client';
+import {hasRole, type RoleSelection} from './roles';
 import {applyPrintStyle,printFont,printFontCss,printWhenReady} from './print-style';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import CatalogDialog from './catalog-dialog';
@@ -44,7 +45,7 @@ const paperCss=`
 const dateFmt=new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',day:'2-digit',month:'2-digit',year:'numeric'});
 const quantityFmt=new Intl.NumberFormat('vi-VN',{maximumFractionDigits:4});
 
-export default function StockSlip({ids,token,role,onClose}:{ids:string[];token:string;role:string;onClose:()=>void}){
+export default function StockSlip({ids,token,role,onClose}:{ids:string[];token:string;role:RoleSelection;onClose:()=>void}){
  const [data,setData]=useState<StockSlip|null>(null),[company,setCompany]=useState<Company>({});
  const [design,setDesign]=useState<Template|null>(null),[busy,setBusy]=useState(false);
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -110,7 +111,7 @@ export default function StockSlip({ids,token,role,onClose}:{ids:string[];token:s
   {notice&&<p role="status">{notice}</p>}
   {!data||!design?(!error&&<p>Đang tải dữ liệu phiếu…</p>):<>
    <button type="button" onClick={print} disabled={busy}>In / Lưu PDF</button>
-   {role==='ADMIN'&&<details><summary>Thiết kế mẫu {data.direction==='IN'?'nhập':'xuất'} kho</summary>
+   {hasRole(role,'ADMIN')&&<details><summary>Thiết kế mẫu {data.direction==='IN'?'nhập':'xuất'} kho</summary>
     <form onSubmit={saveTemplate}>
      <label>Tiêu đề<input required maxLength={160} value={design.title} onChange={e=>changeTemplate('title',e.target.value)}/></label>
      <label>Lưu ý<textarea maxLength={2500} value={design.notes} onChange={e=>changeTemplate('notes',e.target.value)}/></label>
@@ -132,7 +133,7 @@ export default function StockSlip({ids,token,role,onClose}:{ids:string[];token:s
      <button type="button" disabled={busy} onClick={()=>setDesign(defaults(data.direction))}>Dùng mẫu mặc định</button>
     </form>
    </details>}
-   {['ADMIN','WAREHOUSE'].includes(role)&&<details><summary>Bổ sung thông tin in</summary>
+   {hasRole(role,'ADMIN','WAREHOUSE')&&<details><summary>Bổ sung thông tin in</summary>
     <form onSubmit={saveDetails}>
      <label>Dòng ghi sổ<select disabled={busy} value={detailId} onChange={e=>{
       const selected=data.rows.find(row=>row.id===e.target.value);
