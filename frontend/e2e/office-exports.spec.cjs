@@ -101,8 +101,8 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  await profileForm.getByRole('button',{name:'Đóng',exact:true}).click();
  await employeePage.getByRole('button',{name:'Cập nhật tài khoản ngân hàng',exact:true}).click();
  const bankForm=employeePage.getByRole('dialog',{name:'Cập nhật tài khoản ngân hàng'});
- await employeePage.getByLabel('Tên ngân hàng',{exact:true}).fill('Ngân hàng kiểm thử');
- await employeePage.getByLabel(/Mã BIN/).fill('970400');
+ await expect(bankForm.getByLabel(/Mã BIN/)).toHaveCount(0);
+ await bankForm.getByRole('combobox').selectOption({label:'Vietcombank'});
  await employeePage.getByLabel('Số tài khoản',{exact:true}).fill('12345678');
  await employeePage.getByLabel('Chủ tài khoản',{exact:true}).fill('NGUYEN THI MAI');
  await employeePage.getByRole('button',{name:'Lưu thông tin ngân hàng',exact:true}).click();
