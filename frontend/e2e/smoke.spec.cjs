@@ -324,6 +324,7 @@ test('order entry pulls the correct catalog price and recomputes exchange rates'
   await unit.fill('3');
   await page.getByRole('button',{name:'Lấy lại '+label.toLowerCase()}).click();
   await expect.poll(async()=>Number(await unit.inputValue())).toBe(price/25000);
+  await page.getByRole('dialog',{name:'Lập đơn hàng mới'}).getByRole('button',{name:'Đóng',exact:true}).click();
  }
 });
 
