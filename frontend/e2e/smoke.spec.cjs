@@ -349,7 +349,7 @@ test('import costing refreshes after customs and logistics changes',async({page,
  await page.getByLabel('VAT (%)',{exact:true}).fill('10');
  await page.getByLabel('VAT không khấu trừ VNĐ',{exact:true}).fill('300000');
  await page.getByRole('button',{name:'Lưu thuế'}).click();
- await expect(page.getByRole('alert')).toContainText('không được vượt tổng VAT nhập khẩu');
+ await expect(page.getByRole('alert').filter({hasText:'không được vượt tổng VAT nhập khẩu'})).toBeVisible();
  await page.getByLabel('VAT không khấu trừ VNĐ',{exact:true}).fill('0');
  await page.getByRole('button',{name:'Lưu thuế'}).click();
  await expect(row.getByRole('cell',{name:'220.000',exact:true})).toBeVisible();
