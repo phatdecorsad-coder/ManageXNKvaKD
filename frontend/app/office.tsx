@@ -1,4 +1,5 @@
 'use client';
+import {hasRole, type RoleSelection} from './roles';
 import CatalogDialog from './catalog-dialog';
 import {MemberProfile} from './employee-profile';
 import OfficeBank from './office-bank';
@@ -16,8 +17,8 @@ type Dept={id:string;code:string;name:string;active:boolean};
 type Member={id:string;isSelf?:boolean;userId:string;employeeCode:string;employeeName:string;manager:boolean;approved:boolean;hourlyRate:string;user:{email:string;active:boolean}};
 type User={id:string;email:string;active:boolean};
 const empty={userId:'',employeeCode:'',employeeName:'',manager:false,approved:false,hourlyRate:'0'};
-export default function Office({token,role,initialSection=''}:{token:string;role:string;initialSection?:''|'attendance'}){
- const admin=role==='ADMIN', [departments,D]=useState<Dept[]>([]),[selected,S]=useState(''),[members,M]=useState<Member[]>([]),[users,U]=useState<User[]>([]),[search,Q]=useState(''),[rev,R]=useState(0),[error,E]=useState(''),[notice,N]=useState(''),[loading,L]=useState(true),[memberLoading,ML]=useState(false),[busy,B]=useState(false),[deptForm,F]=useState({code:'',name:'',active:true}),[memberForm,G]=useState(empty),[modal,H]=useState<'department'|'member'|null>(null);
+export default function Office({token,role,initialSection=''}:{token:string;role:RoleSelection;initialSection?:''|'attendance'}){
+ const admin=hasRole(role,'ADMIN'), [departments,D]=useState<Dept[]>([]),[selected,S]=useState(''),[members,M]=useState<Member[]>([]),[users,U]=useState<User[]>([]),[search,Q]=useState(''),[rev,R]=useState(0),[error,E]=useState(''),[notice,N]=useState(''),[loading,L]=useState(true),[memberLoading,ML]=useState(false),[busy,B]=useState(false),[deptForm,F]=useState({code:'',name:'',active:true}),[memberForm,G]=useState(empty),[modal,H]=useState<'department'|'member'|null>(null);
  const [profileMember,setProfileMember]=useState<string|null>(null);
  const [section,SS]=useState<string>(initialSection);
  const [policy,SP]=useState<Record<string,boolean>|null>(null);
@@ -43,7 +44,7 @@ export default function Office({token,role,initialSection=''}:{token:string;role
  {section!=='people'&&!modal&&error&&<p role="alert">{error}</p>}
  {(section==='people'||section==='attendance')&&profileMember&&<MemberProfile key={selected+profileMember} token={token} departmentId={selected} memberId={profileMember} onClose={()=>setProfileMember(null)}/>}
  {section==='schedule'&&current?.active&&permitted('schedule')&&<OfficeSchedule key={selected} token={token} departmentId={selected} members={members} admin={admin}/>}
- {((section==='attendance'&&permitted('attendance'))||(section==='payroll'&&permitted('payroll')))&&(admin||role==='ACCOUNTANT')&&<OfficeCompanyExports key={section} token={token} attendance={section==='attendance'} payroll={section==='payroll'}/>}
+ {((section==='attendance'&&permitted('attendance'))||(section==='payroll'&&permitted('payroll')))&&(admin||hasRole(role,'ACCOUNTANT'))&&<OfficeCompanyExports key={section} token={token} attendance={section==='attendance'} payroll={section==='payroll'}/>}
  {section==='attendance'&&current?.active&&permitted('attendance')&&<OfficeAttendance key={'attendance-'+selected} token={token} departmentId={selected} departmentName={current.name} members={members} admin={admin} onViewProfile={canViewProfiles?setProfileMember:undefined} onClose={()=>SS('')}/>}
  {section==='bank'&&current?.active&&!memberLoading&&permitted('payroll')&&<OfficeBank key={'bank-'+selected} token={token} departmentId={selected} members={members} admin={admin}/>}
  {section==='payroll'&&current?.active&&permitted('payroll')&&<OfficePayroll key={'payroll-'+selected} token={token} departmentId={selected} departmentName={current.name} admin={admin}/>}

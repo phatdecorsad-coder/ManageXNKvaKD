@@ -2,7 +2,7 @@
 import {useState,useRef,type FormEvent} from 'react';
 import {login,request} from './api-client';
 import styles from './account-auth.module.css';
-type Session={token:string;role:string;mustChangePassword?:boolean};
+type Session={token:string;role:string;roles?:string[];mustChangePassword?:boolean};
 export default function AccountAuth({session,onSession}:{session:Session|null;onSession:(s:Session|null)=>void}){
  const [mode,M]=useState<'login'|'register'|'forgot'>('login'),[email,E]=useState(''),[password,P]=useState(''),[next,N]=useState(''),[confirm,C]=useState(''),[show,S]=useState(false),[busy,B]=useState(false),[error,X]=useState(''),[notice,J]=useState('');const lock=useRef(false);
  const forced=!!session?.mustChangePassword;

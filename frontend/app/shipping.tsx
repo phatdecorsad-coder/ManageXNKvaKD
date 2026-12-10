@@ -1,4 +1,5 @@
 'use client';
+import {hasRole, type RoleSelection} from './roles';
 import ExportButtons from './export-buttons';
 import CatalogDialog from './catalog-dialog';
 import {useEffect,useState,type FormEvent} from 'react';
@@ -9,11 +10,11 @@ const shipmentFields=[['forwarder','Forwarder'],['container','Container'],['bill
 const docFields=[['type','Loại chứng từ'],['storageKey','Mã hồ sơ hoặc đường dẫn'],['dueAt','Hạn hoàn tất']];
 const dates=['departure','eta','arrivedAt','dueAt'];
 const local=(s:unknown)=>typeof s==='string'&&s?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(s)):'';
-export default function Shipping({token,role,mode}:{token:string;role:string;mode:string}){
+export default function Shipping({token,role,mode}:{token:string;role:RoleSelection;mode:string}){
  const kind=mode==='Vận chuyển'?'shipments':'documents',fields=kind==='shipments'?shipmentFields:docFields;
  const [direction,setDirection]=useState('IMPORT'),[orders,setOrders]=useState<Order[]>([]),[page,setPage]=useState(1),[id,setId]=useState(''),[rows,setRows]=useState<RecordRow[]>([]),[draft,setDraft]=useState<Record<string,string>|null>(null),[editing,setEditing]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0);
  const [attachment,setAttachment]=useState<RecordRow|null>(null),[file,setFile]=useState<File|null>(null);
- const write=['ADMIN','TRADE'].includes(role);
+ const write=hasRole(role,'ADMIN','TRADE');
  const order=orders.find(o=>o.id===id);
  const canDelete=write&&(order?.status==='DRAFT'||order?.status==='TRANSIT');
  async function remove(row:RecordRow){

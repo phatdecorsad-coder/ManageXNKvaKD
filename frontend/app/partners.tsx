@@ -1,4 +1,5 @@
 'use client';
+import {hasRole, type RoleSelection} from './roles';
 import CatalogDialog from './catalog-dialog';
 import PartnerImport from './partner-import';
 import ExportButtons from './export-buttons';
@@ -14,11 +15,11 @@ const countryGroup=(country:string|null)=>{
 };
 const pageSize=10;
 
-export default function Partners({token,role,kind}:{token:string;role:string;kind:'supplier'|'customer'}){
+export default function Partners({token,role,kind}:{token:string;role:RoleSelection;kind:'supplier'|'customer'}){
  const [rows,setRows]=useState<Partner[]>([]),[search,setSearch]=useState(''),[draft,setDraft]=useState<Partial<Partner>|null>(null);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0),[loading,setLoading]=useState(true);
  const [view,setView]=useState<Partner|null>(null),[page,setPage]=useState(1),[region,setRegion]=useState('all');
- const canWrite=['ADMIN','SALES','TRADE'].includes(role),supplier=kind==='supplier';
+ const canWrite=hasRole(role,'ADMIN','SALES','TRADE'),supplier=kind==='supplier';
  const subject=supplier?'nhà cung cấp':'khách hàng';
 
  useEffect(()=>{

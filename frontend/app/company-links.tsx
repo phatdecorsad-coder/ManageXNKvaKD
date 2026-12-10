@@ -1,5 +1,6 @@
 'use client';
 import CatalogDialog from './catalog-dialog';
+import styles from './company-links.module.css';
 
 import {useEffect,useState,type FormEvent} from 'react';
 import AvatarInput from './avatar-input';
@@ -58,11 +59,19 @@ export default function CompanyLinks({token,admin}:{token:string;admin:boolean})
    <button disabled={busy||uploading}>Lưu liên kết</button>
    <button type="button" disabled={busy||uploading} onClick={()=>setDraft(null)}>Hủy</button>
   </form></CatalogDialog>}
-  {loading?<p>Đang tải liên kết…</p>:links.length===0&&!error?<p>Chưa có liên kết được cấp quyền xem.</p>:<ul>
-   {links.map(link=><li key={link.id}>
-    <a href={link.url} target="_blank" rel="noopener noreferrer">{link.avatar&&<img src={link.avatar} alt="" width={40} height={40} style={{objectFit:'cover',borderRadius:8,verticalAlign:'middle',marginRight:8}}/>}{link.title}</a>
-    {admin&&<>{' '}<button type="button" disabled={busy||uploading} onClick={()=>{setDraft({...link,avatar:link.avatar??'',viewerIds:link.viewerIds??[]});setSearch('');setError('')}}>Sửa</button>{' '}
-     <button type="button" disabled={busy||uploading} onClick={()=>{if(window.confirm('Xóa liên kết '+link.title+'?'))void change('DELETE',link.id)}}>Xóa</button></>}
+  {loading?<p>Đang tải liên kết…</p>:links.length===0&&!error?<p>Chưa có liên kết được cấp quyền xem.</p>:<ul className={styles.grid}>
+   {links.map(link=><li key={link.id} className={styles.card}>
+    <a className={styles.link} href={link.url} target="_blank" rel="noopener noreferrer">
+     <span className={styles.avatar} aria-hidden="true">
+      {link.avatar?<img src={link.avatar} alt="" width={52} height={52}/>:<span>{link.title.trim().charAt(0).toUpperCase()}</span>}
+     </span>
+     <span className={styles.title}>{link.title}</span>
+     <span className={styles.arrow} aria-hidden="true">↗</span>
+    </a>
+    {admin&&<div className={styles.actions}>
+     <button type="button" aria-label={'Sửa liên kết '+link.title} disabled={busy||uploading} onClick={()=>{setDraft({...link,avatar:link.avatar??'',viewerIds:link.viewerIds??[]});setSearch('');setError('')}}>Sửa</button>
+     <button type="button" aria-label={'Xóa liên kết '+link.title} disabled={busy||uploading} onClick={()=>{if(window.confirm('Xóa liên kết '+link.title+'?'))void change('DELETE',link.id)}}>Xóa</button>
+    </div>}
    </li>)}
   </ul>}
  </section>;

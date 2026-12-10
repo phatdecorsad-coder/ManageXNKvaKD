@@ -9,6 +9,15 @@ const permissions: Record<Role, Partial<Record<Area, Action[]>>> = {
  SALES: {products:['read'],partners:['read','write'],trade:['read','write']},
  TRADE: {products:['read'],partners:['read','write'],trade:['read','write'],warehouse:['read']}
 };
-export function allowed(role: Role, area: Area, action: Action): boolean {
- return permissions[role]?.[area]?.includes(action) ?? false;
+export function allowed(subject: Role | AccountRoles, area: Area, action: Action): boolean {
+ const roles = typeof subject === 'string' ? [subject] : rolesFor(subject);
+ return roles.some(role => permissions[role]?.[area]?.includes(action));
+}
+
+export type AccountRoles = {role: Role; additionalRoles?: readonly Role[]};
+export function rolesFor(account: AccountRoles): Role[] {
+ return [account.role, ...(account.additionalRoles ?? [])];
+}
+export function hasRole(account: AccountRoles | null | undefined, ...roles: Role[]): boolean {
+ return account != null && rolesFor(account).some(role => roles.includes(role));
 }

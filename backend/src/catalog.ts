@@ -1,15 +1,15 @@
 import {isPurchase} from './trade-direction';
-import { PrismaClient, Prisma, Role, Direction } from '@prisma/client';
+import { PrismaClient, Prisma, Direction } from '@prisma/client';
 import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
-import { allowed } from './access';
+import {hasRole, allowed } from './access';
 import { readSession } from './auth';
 
 export async function authorize(db: PrismaClient, token: string, area: 'products'|'partners', action: 'read'|'write') {
   const id = readSession(token);
   if (!id) throw new UnauthorizedException();
-  const user = await db.user.findUnique({where:{id},select:{id:true,role:true,active:true}});
+  const user = await db.user.findUnique({where:{id},select:{id:true,role:true,additionalRoles:true,active:true}});
   if (!user?.active) throw new UnauthorizedException();
-  if (!allowed(user.role as Role,area,action)) throw new ForbiddenException();
+  if (!allowed(user,area,action)) throw new ForbiddenException();
   return user;
 }
 function field(value: unknown, max: number, required = false): string | null {
@@ -35,16 +35,16 @@ export class CatalogService {
     const user=await authorize(this.db,token,'products','read');
     if(orderDirection){
       if(!['IMPORT','EXPORT','DOMESTIC_PURCHASE'].includes(orderDirection))throw new BadRequestException('Loại đơn không hợp lệ');
-      if(!['ADMIN','TRADE'].includes(user.role))throw new ForbiddenException();
+      if(!hasRole(user,'ADMIN','TRADE'))throw new ForbiddenException();
     }
     if (!Number.isSafeInteger(page)||page<1||page>100000||!Number.isSafeInteger(size)||size<1||size>100||search.length>200) throw new BadRequestException('Invalid pagination');
     const where: Prisma.ProductWhereInput = search ? {OR:[{sku:{contains:search,mode:'insensitive'}},{name:{contains:search,mode:'insensitive'}},{category:{contains:search,mode:'insensitive'}}]} : {};
     const [items,total] = await this.db.$transaction([this.db.product.findMany({where,orderBy:{sku:'asc'},skip:(page-1)*size,take:size,...(includeImages?{}:{omit:{imageUrl:true}})}),this.db.product.count({where})]);
-    return {items:items.map(p=>{const {purchasePrice,salePrice,...rest}=p;return {...rest,salePrice,...(orderDirection?{orderPriceVnd:isPurchase(orderDirection as Direction)?purchasePrice:salePrice}:{}),...(['ADMIN','DIRECTOR','ACCOUNTANT'].includes(user.role)?{purchasePrice,margin:purchasePrice!=null&&salePrice!=null?salePrice.minus(purchasePrice):null}:{})}}),total,page,size};
+    return {items:items.map(p=>{const {purchasePrice,salePrice,...rest}=p;return {...rest,salePrice,...(orderDirection?{orderPriceVnd:isPurchase(orderDirection as Direction)?purchasePrice:salePrice}:{}),...(hasRole(user,'ADMIN','DIRECTOR','ACCOUNTANT')?{purchasePrice,margin:purchasePrice!=null&&salePrice!=null?salePrice.minus(purchasePrice):null}:{})}}),total,page,size};
   }
   async createPurchaseProduct(token:string,input:Record<string,unknown>){
     const user=await authorize(this.db,token,'products','read');
-    if(!['ADMIN','TRADE'].includes(user.role))throw new ForbiddenException();
+    if(!hasRole(user,'ADMIN','TRADE'))throw new ForbiddenException();
     const data=productData(input);
     return this.db.$transaction(async tx=>{
       const created=await tx.product.createMany({data:[data],skipDuplicates:true});
@@ -58,7 +58,7 @@ export class CatalogService {
   async orderPrice(token:string,id:string,direction:string){
     const user=await authorize(this.db,token,'products','read');
     if(!['IMPORT','EXPORT','DOMESTIC_PURCHASE'].includes(direction))throw new BadRequestException('Loại đơn không hợp lệ');
-    if(!['ADMIN','TRADE'].includes(user.role))throw new ForbiddenException();
+    if(!hasRole(user,'ADMIN','TRADE'))throw new ForbiddenException();
     const product=await this.db.product.findUnique({where:{id},select:{purchasePrice:true,salePrice:true}});
     if(!product)throw new BadRequestException('Không tìm thấy hàng hóa.');
     return {orderPriceVnd:isPurchase(direction as Direction)?product.purchasePrice:product.salePrice};

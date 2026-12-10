@@ -2,7 +2,7 @@ import {periodGuard,monthOf} from './period';
 import { PrismaClient, Prisma } from '@prisma/client';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { readSession } from './auth';
-import { allowed } from './access';
+import {allowed } from './access';
 import { merchandise, allocate, importTax, landedCost } from './finance';
 const zero = new Prisma.Decimal(0);
 type ExpenseInput = {date:string;description:string;amountVnd:string};
@@ -27,7 +27,7 @@ export class LogisticsService {
  if(!id) throw new UnauthorizedException();
  const u=await this.db.user.findUnique({where:{id}});
  if(!u?.active) throw new UnauthorizedException();
- if(!allowed(u.role,'finance',action)) throw new ForbiddenException();
+ if(!allowed(u,'finance',action)) throw new ForbiddenException();
  return u;
  }
  async costing(token:string,orderId:string) {

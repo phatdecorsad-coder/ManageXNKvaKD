@@ -1,7 +1,7 @@
 import {Prisma,PrismaClient} from '@prisma/client';
 import {BadRequestException,ConflictException,ForbiddenException,NotFoundException,UnauthorizedException} from '@nestjs/common';
 import {readSession} from './auth';
-import {allowed} from './access';
+import {hasRole, allowed } from './access';
 import {periodGuard,monthOf} from './period';
 import {auditCorrection,financeConflict,guardCorrectionPeriods} from './finance-correction';
 const zero=new Prisma.Decimal(0);
@@ -50,13 +50,13 @@ export async function correctCashPosting(tx:Prisma.TransactionClient,old:{id:str
 }
 export class CashService{
  constructor(private db:PrismaClient){}
- private async auth(token:string,action:'read'|'write'){const id=readSession(token);if(!id)throw new UnauthorizedException();const u=await this.db.user.findUnique({where:{id}});if(!u?.active)throw new UnauthorizedException();if(!allowed(u.role,'finance',action))throw new ForbiddenException();return u;}
+ private async auth(token:string,action:'read'|'write'){const id=readSession(token);if(!id)throw new UnauthorizedException();const u=await this.db.user.findUnique({where:{id}});if(!u?.active)throw new UnauthorizedException();if(!allowed(u,'finance',action))throw new ForbiddenException();return u;}
  async accounts(token:string){await this.auth(token,'read');return this.db.$transaction(async tx=>{const accounts=await tx.cashAccount.findMany({orderBy:{code:'asc'}});const sums=await tx.cashEntry.groupBy({by:['accountId'],_sum:{amount:true}});const map=new Map(sums.map(s=>[s.accountId,s._sum.amount??zero]));return accounts.map(a=>({...a,balance:a.opening.plus(map.get(a.id)??zero)}));},{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});}
- async create(token:string,b:Record<string,unknown>){const u=await this.auth(token,'write');if(u.role!=='ADMIN')throw new ForbiddenException();const code=str(b.code,100),name=str(b.name),kind=str(b.kind),opening=money(b.opening);if(!['CASH','BANK'].includes(kind))throw new BadRequestException('Invalid account type');return this.db.$transaction(async tx=>{const openedAt=new Date();await periodGuard(tx,monthOf(openedAt));const a=await tx.cashAccount.create({data:{code,name,kind,opening,openedAt}});await tx.audit.create({data:{userId:u.id,action:'CREATE_CASH_ACCOUNT',entity:'CashAccount',entityId:a.id}});return a;});}
+ async create(token:string,b:Record<string,unknown>){const u=await this.auth(token,'write');if(!hasRole(u,'ADMIN'))throw new ForbiddenException();const code=str(b.code,100),name=str(b.name),kind=str(b.kind),opening=money(b.opening);if(!['CASH','BANK'].includes(kind))throw new BadRequestException('Invalid account type');return this.db.$transaction(async tx=>{const openedAt=new Date();await periodGuard(tx,monthOf(openedAt));const a=await tx.cashAccount.create({data:{code,name,kind,opening,openedAt}});await tx.audit.create({data:{userId:u.id,action:'CREATE_CASH_ACCOUNT',entity:'CashAccount',entityId:a.id}});return a;});}
  async post(token:string,b:Record<string,unknown>){const u=await this.auth(token,'write'),accountId=str(b.accountId),reference=str(b.reference,100),description=str(b.description,500),amount=money(b.amount),kind=str(b.kind);if(amount.isZero()||!['IN','OUT','TRANSFER'].includes(kind))throw new BadRequestException('Invalid voucher');return this.db.$transaction(async tx=>{const date=new Date();await periodGuard(tx,monthOf(date));const e=await cashPost(tx,{accountId,reference:kind==='TRANSFER'?reference+':OUT':reference,date,amount:kind==='IN'?amount:amount.neg(),description,source:kind==='TRANSFER'?'TRANSFER':'MANUAL'});if(kind==='TRANSFER'){const dest=str(b.destination);if(dest===accountId)throw new BadRequestException('Same account');await cashPost(tx,{accountId:dest,reference:reference+':IN',date,amount,description,source:'TRANSFER'});}await tx.audit.create({data:{userId:u.id,action:kind,entity:'CashEntry',entityId:e.id}});return e;},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});}
  async changeAccount(token:string,id:string,input?:Record<string,unknown>){
   const user=await this.auth(token,'write');
-  if(user.role!=='ADMIN')throw new ForbiddenException();
+  if(!hasRole(user,'ADMIN'))throw new ForbiddenException();
   const data=input?{code:str(input.code,100),name:str(input.name),kind:str(input.kind),opening:money(input.opening)}:null;
   if(data&&!['CASH','BANK'].includes(data.kind))throw new BadRequestException('Loại tài khoản không hợp lệ.');
   return this.db.$transaction(async tx=>{
@@ -74,7 +74,7 @@ export class CashService{
  }
  async changeManualEntry(token:string,id:string,input?:Record<string,unknown>){
   const user=await this.auth(token,'write');
-  if(user.role!=='ADMIN')throw new ForbiddenException();
+  if(!hasRole(user,'ADMIN'))throw new ForbiddenException();
   const data=input?{reference:str(input.reference,100),description:str(input.description,500),amount:money(input.amount)}:null;
   return this.db.$transaction(async tx=>{
    const entry=await tx.cashEntry.findUnique({where:{id}});
