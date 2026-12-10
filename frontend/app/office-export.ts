@@ -3,6 +3,7 @@
 import type {Content,TDocumentDefinitions} from 'pdfmake/interfaces';
 import {request} from './api-client';
 import {save} from './export-data';
+import {serifFonts} from './print-style';
 
 export type OfficeFormat = 'pdf'|'xlsx'|'docx';
 type Cell = string|number;
@@ -71,13 +72,16 @@ export function reportMoney(value:string):Cell{
 }
 
 async function exportPdf(report:OfficeReport,brand:Brand){
- const fontNames=['NotoSans-Regular.ttf','NotoSans-Bold.ttf','NotoSans-Italic.ttf'] as const;
+ const fontNames=serifFonts;
  const [pdf,files]=await Promise.all([import('pdfmake/build/pdfmake'),Promise.all(fontNames.map(async name=>{
   const response=await fetch('/fonts/'+name);
   if(!response.ok)throw new Error('Không tải được phông chữ PDF');
   return [name,(await readImage(await response.blob())).split(',')[1]] as const;
  }))]);
- const [normal,bold,italics]=fontNames;
+ const [normal,bold,italics,bolditalics]=fontNames;
+ const usableWidth=(report.landscape?841.89:595.28)-64-16*(report.columns.length-1)-2;
+ const totalWidth=report.widths?.reduce((sum,value)=>sum+value,0);
+ const widths=totalWidth?report.widths!.map(width=>usableWidth*width/totalWidth):report.columns.map(()=>'*');
  const heading:Content=[
   {columns:[{image:brand.logo.data,fit:[75,38],width:85},{stack:[{text:brand.name,bold:true,fontSize:13},brand.contact],margin:[0,5,0,0]}],margin:[0,0,0,14]},
   {text:report.title,bold:true,fontSize:17,color:'#'+brandColor,alignment:'center',margin:[0,0,0,7]},
@@ -85,21 +89,21 @@ async function exportPdf(report:OfficeReport,brand:Brand){
  ];
  const columns=report.columns.map(text=>({text,bold:true,color:'#ffffff',fillColor:'#'+brandColor}));
  const cells=report.rows.map((row,index)=>row.map(value=>({
-  text:display(value),bold:!!report.totalRow&&index===report.rows.length-1,
+  text:display(value).normalize('NFC'),bold:!!report.totalRow&&index===report.rows.length-1,
   alignment:typeof value==='number'?'right' as const:'left' as const,
  })));
  const content:Content=[
   heading,
-  {table:{headerRows:1,widths:report.widths?.map(width=>width+'%')??report.columns.map(()=>'*'),body:[columns,...cells],dontBreakRows:true},layout:'lightHorizontalLines',margin:[0,8,0,8]},
+  {table:{headerRows:1,widths:widths,body:[columns,...cells],dontBreakRows:true},layout:'lightHorizontalLines',margin:[0,8,0,8]},
   ...(report.notes??[]).map(text=>({text,italics:true,margin:[0,0,0,4] as [number,number,number,number]})),
  ];
  if(report.signatures)content.push({columns:report.signatures.map(text=>({text,alignment:'center' as const,bold:true})),margin:[0,19,0,28],unbreakable:true});
  const definition:TDocumentDefinitions={
   info:{title:report.title,author:brand.name},pageSize:'A4',pageOrientation:report.landscape?'landscape':'portrait',
-  pageMargins:[32,30,32,32],defaultStyle:{font:'NotoSans',fontSize:9,color:'#172d43'},
+  pageMargins:[32,30,32,32],defaultStyle:{font:'LiberationSerif',fontSize:9,color:'#172d43'},
   content,footer:(page,total)=>({text:page+' / '+total,alignment:'right',margin:[0,5,32,0],fontSize:8}),
  };
- const result=pdf.createPdf(definition,undefined,{NotoSans:{normal,bold,italics,bolditalics:bold}},Object.fromEntries(files));
+ const result=pdf.createPdf(definition,undefined,{LiberationSerif:{normal,bold,italics,bolditalics}},Object.fromEntries(files));
  const blob=await new Promise<Blob>(resolve=>result.getBlob(resolve));
  save(report.filename+'.pdf',blob);
 }

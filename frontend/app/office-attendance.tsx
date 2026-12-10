@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useState,useRef} from 'react';
 import {request} from './api-client';
+import {notifyAction} from './action-feedback';
 import CatalogDialog from './catalog-dialog';
 import {officeExport,type OfficeFormat} from './office-export';
 type Member={id:string;manager?:boolean;isSelf?:boolean;employeeName:string;employeeCode:string;approved:boolean};
@@ -42,7 +43,12 @@ export default function OfficeAttendance({token,departmentId,departmentName,memb
     .catch(()=>{throw new Error('Camera không khả dụng. Kiểm tra quyền camera hoặc chọn ảnh.')});
    if(generation!==cameraGeneration.current){next.getTracks().forEach(t=>t.stop());return}
    stream.current=next;FC(mode);CO(true);
-  }catch(e){if(generation===cameraGeneration.current)E(e instanceof Error?e.message:'Không kiểm tra được chấm công.')}
+  }catch(e){
+   if(generation===cameraGeneration.current){
+    const message=e instanceof Error?e.message:'Không kiểm tra được chấm công.';
+    E(message);notifyAction('error',message);
+   }
+  }
   finally{CB(false)}
  }
  function capture(){const v=video.current;if(!v?.videoWidth)return;const c=document.createElement('canvas');const scale=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight));c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);c.getContext('2d')?.drawImage(v,0,0,c.width,c.height);P(c.toDataURL('image/jpeg',.8));stopCamera()}
