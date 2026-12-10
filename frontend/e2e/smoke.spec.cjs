@@ -405,3 +405,66 @@ test('attendance PDF embeds Vietnamese serif fonts',async({page})=>{
  expect(pdf).toMatch(/LiberationSerif/);
  expect(pdf).toMatch(/FontFile2/);
 });
+
+test('admin corrects an expense, full payment and cash account from the finance screens',async({page,request})=>{
+ const api='http://127.0.0.1:3001/api/';
+ const email='browser-ci@example.invalid',password='Browser-CI-password-123';
+ const login=await request.post(api+'auth/login',{data:{email,password}});
+ expect(login.ok()).toBeTruthy();
+ const {token}=await login.json();
+ const headers={Authorization:'Bearer '+token};
+ async function write(path,data){
+  const response=await request.post(api+path,{data,headers});
+  expect(response.ok(),await response.text()).toBeTruthy();
+  return response.json();
+ }
+ const fund=await write('cash/accounts',{code:'CI-FIN-WEB',name:'Quỹ trình duyệt',kind:'CASH',opening:'1000'});
+ const date=new Date().toISOString();
+ await write('expenses',{reference:'CI-FIN-EXP',date,category:'Điện nước',description:'Kiểm thử chi phí',netAmount:'200',paidAmount:'100',accountId:fund.id});
+ await write('partners',{code:'CI-FIN-PARTNER',name:'Nhà cung cấp CI',supplier:true,customer:false});
+ await write('opening-debts/import',[{code:'CI-FIN-DEBT',partnerCode:'CI-FIN-PARTNER',amount:'500',type:'PAYABLE'}]);
+ const response=await request.get(api+'opening-debts?type=PAYABLE&page=1',{headers});
+ expect(response.ok()).toBeTruthy();
+ const debt=(await response.json()).find(row=>row.code==='CI-FIN-DEBT');
+ await write('opening-payments',{debtId:debt.id,reference:'CI-FIN-PAY',date:new Date().toISOString(),amountVnd:'500',accountId:fund.id});
+
+ await page.goto('http://127.0.0.1:3000');
+ await page.getByLabel('Email').fill(email);
+ await page.getByLabel('Mật khẩu',{exact:true}).fill(password);
+ await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+ const nav=page.getByRole('complementary',{name:'Điều hướng chính'});
+ await nav.getByRole('button',{name:'Chi phí vận hành',exact:true}).click();
+ await page.getByRole('button',{name:'Sửa chi phí CI-FIN-EXP',exact:true}).click();
+ const expense=page.getByRole('form',{name:'Sửa chi phí',exact:true});
+ await expense.getByLabel('Chi phí chưa VAT',{exact:true}).fill('250');
+ await expense.getByRole('button',{name:'Lưu chi phí',exact:true}).click();
+ await expect(page.getByRole('row',{name:/CI-FIN-EXP/})).toContainText('250 đ');
+ page.once('dialog',dialog=>dialog.accept());
+ await page.getByRole('button',{name:'Xóa chi phí CI-FIN-EXP',exact:true}).click();
+ await expect(page.getByRole('row',{name:/CI-FIN-EXP/})).toHaveCount(0);
+
+ await nav.getByRole('button',{name:'Phải trả',exact:true}).click();
+ await page.getByRole('checkbox',{name:'Công nợ đầu kỳ'}).check();
+ const debtRow=page.getByRole('row',{name:/CI-FIN-DEBT/});
+ await expect(debtRow).toContainText('Đã thanh toán');
+ await debtRow.getByRole('button',{name:'Chi tiết'}).click();
+ await page.getByRole('button',{name:'Sửa phiếu thanh toán CI-FIN-PAY',exact:true}).click();
+ const payment=page.getByRole('form',{name:'Sửa phiếu thanh toán',exact:true});
+ await payment.getByLabel('Số tiền VNĐ',{exact:true}).fill('300');
+ await payment.getByRole('button',{name:'Lưu phiếu thanh toán',exact:true}).click();
+ await expect(debtRow).toContainText('Còn nợ');
+ await expect(page.getByRole('row',{name:/CI-FIN-PAY/})).toContainText('300 đ');
+ page.once('dialog',dialog=>dialog.accept());
+ await page.getByRole('button',{name:'Xóa phiếu thanh toán CI-FIN-PAY',exact:true}).click();
+ await expect(page.getByRole('row',{name:/CI-FIN-PAY/})).toHaveCount(0);
+
+ await nav.getByRole('button',{name:'Quỹ tiền và ngân hàng',exact:true}).click();
+ await page.getByRole('button',{name:'Sửa tài khoản CI-FIN-WEB',exact:true}).click();
+ const account=page.getByRole('dialog',{name:'Sửa tài khoản tiền'});
+ await account.getByLabel('Tên tài khoản',{exact:true}).fill('Quỹ đã đối chiếu');
+ await account.getByRole('button',{name:'Lưu thay đổi',exact:true}).click();
+ await expect(page.getByRole('button',{name:/CI-FIN-WEB.*Quỹ đã đối chiếu/})).toContainText('1.000 đ');
+ page.once('dialog',dialog=>dialog.accept());
+ await page.getByRole('button',{name:'Xóa tài khoản CI-FIN-WEB',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Sửa tài khoản CI-FIN-WEB',exact:true})).toHaveCount(0);
+});
