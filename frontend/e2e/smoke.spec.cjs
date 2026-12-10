@@ -5,6 +5,8 @@ test('admin desktop navigation, catalog creation and export',async({page})=>{
  await page.getByLabel('Mật khẩu',{exact:true}).fill('Browser-CI-password-123');
  await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Tổng quan kinh doanh'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Mua hàng đã hoàn tất trong tháng'})).toBeVisible();
+ await expect(page.getByRole('button',{name:/Giá trị nhập khẩu/})).toContainText('0 đ');
  const finance=page.getByRole('region',{name:'Tổng quan tài chính'});
  await expect(finance.getByRole('heading',{name:'Thu chi theo tháng'})).toBeVisible();
  await finance.getByRole('button',{name:'Năm nay',exact:true}).click();

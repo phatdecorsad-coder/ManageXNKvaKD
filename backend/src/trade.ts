@@ -180,6 +180,24 @@ export class TradeService {
    return result;
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
+ async reopen(token:string,id:string,input:Record<string,unknown>){
+  const user=await auth(this.db,token,'trade','write');
+  if(user.role!=='ADMIN')throw new ForbiddenException();
+  if(typeof input.reason!=='string'||!input.reason.trim()||input.reason.trim().length>500)
+   throw new BadRequestException('Nhập lý do mở lại đơn từ 1 đến 500 ký tự.');
+  const reason=input.reason.trim();
+  return this.db.$transaction(async tx=>{
+   const order=await tx.tradeOrder.findUnique({where:{id},select:{status:true,recognizedAt:true,_count:{select:{payments:true}}}});
+   if(!order)throw new NotFoundException('Không tìm thấy đơn.');
+   if(order.status!=='COMPLETED'||!order.recognizedAt)throw new ConflictException('Chỉ mở lại đơn đã hoàn tất và có ngày ghi nhận.');
+   await periodGuard(tx,monthOf(order.recognizedAt));
+   if(order._count.payments)throw new ConflictException('Đơn đã thanh toán. Cần đối chiếu và điều chỉnh khoản thanh toán trước khi mở lại.');
+   const result=await tx.tradeOrder.update({where:{id},data:{status:'DRAFT',recognizedAt:null}});
+   const audit=await tx.audit.create({data:{userId:user.id,action:'REOPEN_ORDER',entity:'TradeOrder',entityId:id}});
+   await tx.setting.create({data:{key:'order-reopen-audit:'+audit.id,value:{reason,previousRecognizedAt:order.recognizedAt.toISOString()}}});
+   return result;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
  async deleteDraft(token:string,id:string) {
   const user=await auth(this.db,token,'trade','write');
   try {
