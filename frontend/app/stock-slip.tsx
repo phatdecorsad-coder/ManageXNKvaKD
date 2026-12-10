@@ -1,4 +1,5 @@
 'use client';
+import {applyPrintStyle,printFont,printFontCss,printWhenReady} from './print-style';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import CatalogDialog from './catalog-dialog';
 import {request} from './api-client';
@@ -22,20 +23,21 @@ const defaults=(direction:'IN'|'OUT'):Template=>({
  columns:['index','item','origin','quantity','unit','warranty'],fontSize:11,showLogo:true,
 });
 const paperCss=`
- .slip-paper{background:white;color:#161616;padding:18px;font:11pt/1.35 Georgia,"Times New Roman",serif;color-scheme:light;overflow-wrap:anywhere}
+ .slip-paper{background:white;color:#161616;padding:18px;font:11pt/1.35 ${printFont};color-scheme:light;overflow-wrap:anywhere}
  .slip-paper p{margin:2px 0;color:#161616}
  .slip-paper .slip-letterhead{display:flex;align-items:center;gap:18px;margin-bottom:18px}
  .slip-paper .slip-letterhead img{width:88px;height:67px;object-fit:contain;flex:none}
  .slip-paper .slip-letterhead strong{display:block;font-size:1.13em;color:inherit;margin:0}
  .slip-paper h2{text-align:center;margin:8px 0 14px;color:inherit;font-size:1.38em}
  .slip-paper .slip-details{display:grid;grid-template-columns:2fr 1fr;gap:18px}
- .slip-paper table{width:100%;border-collapse:collapse;margin:16px 0 0;color:inherit}
+ .slip-paper table{width:100%;table-layout:fixed;border-collapse:collapse;margin:16px 0 0;color:inherit}
  .slip-paper th,.slip-paper td{border:1px solid #222;padding:5px 6px;vertical-align:middle}
  .slip-paper th{text-align:center;background:white;color:inherit}
  .slip-paper tbody td{text-align:center}
  .slip-paper tbody .slip-item{text-align:left;width:48%}
  .slip-paper .slip-notes{margin:27px 0 10px;white-space:pre-wrap}
  .slip-paper .slip-signatures{display:flex;justify-content:space-around;text-align:center;gap:16px;margin-top:12px;min-height:74px;break-inside:avoid}
+ .slip-paper thead{display:table-header-group}
  .slip-paper tr{break-inside:avoid}
  @media print{@page{size:A4;margin:13mm 12mm}.slip-paper{padding:0}}
 `;
@@ -91,21 +93,19 @@ export default function StockSlip({ids,token,role,onClose}:{ids:string[];token:s
   if(!w){setError('Hãy cho phép mở cửa sổ in.');return;}
   const doc=w.document;
   doc.title=design.title+' · '+(data.orderCode??data.rows[0].reference);
-  const style=doc.createElement('style');style.textContent='body{margin:0}'+paperCss;
-  doc.head.appendChild(style);
+  applyPrintStyle(doc,'body{margin:0}'+paperCss);
   const source=paper.current;
   const copy=doc.importNode(source,true);
   const sourceImages=source.querySelectorAll('img');
   copy.querySelectorAll('img').forEach((image,i)=>{image.src=sourceImages[i].src;});
   doc.body.appendChild(copy);
-  w.focus();
-  void Promise.all(Array.from(doc.images).map(img=>img.decode().catch(()=>{}))).then(()=>{if(!w.closed)w.print()});
+  void printWhenReady(w);
  }
  const companyName=company.name||'CÔNG TY TNHH TMDV PHAT DECORS';
  const logo=company.logo&&/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(company.logo)?company.logo:'/phat-decors-logo.png';
  const unique=(key:'recipient'|'taxCode')=>data?[...new Set(data.rows.map(row=>row.details?.[key]??'').filter(Boolean))].join(', '):'';
  return <CatalogDialog title="Phiếu kho · Xem trước" busy={busy} onClose={onClose}>
-  <style>{paperCss}</style>
+  <style>{printFontCss('')+paperCss}</style>
   {error&&<p role="alert">{error}</p>}
   {notice&&<p role="status">{notice}</p>}
   {!data||!design?(!error&&<p>Đang tải dữ liệu phiếu…</p>):<>

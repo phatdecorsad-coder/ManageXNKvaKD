@@ -2,6 +2,7 @@
 
 import type {Cell,Worksheet} from 'exceljs';
 import {save} from './export-data';
+import {applyPrintStyle,printFont,printWhenReady} from './print-style';
 import type {OrderFinancials} from './order-financials';
 
 export type QuoteLine = {id:string;description:string;manufacturer:string};
@@ -152,7 +153,6 @@ function color(value:{argb?:string;theme?:number}|undefined){
 function printCell(doc:Document,cell:Cell,row:number,column:number,images:Map<string,string>){
  const td=doc.createElement('td');
  const {font,alignment,fill,border}=cell;
- td.style.fontFamily=font?.name||'Times New Roman';
  td.style.fontSize=(font?.size||10)+'pt';
  if(font?.bold)td.style.fontWeight='bold';
  if(font?.italic)td.style.fontStyle='italic';
@@ -184,19 +184,16 @@ export async function printQuotation(data:QuoteData,fields:QuoteFields){
   const {sheet,images,last}=await workbookFor(data,fields);
   if(popup.closed)return;
   const doc=popup.document;doc.title='Báo giá '+fields.code;
-  doc.documentElement.lang='vi';
-  const style=doc.createElement('style');
-  style.textContent=`
+  applyPrintStyle(doc,`
    @page{size:A4 portrait;margin:9mm}
-   body{margin:auto;color:#111;max-width:192mm;font-family:"Times New Roman",serif}
+   body{margin:auto;color:#111;max-width:192mm;font-family:${printFont}}
    table{border-collapse:collapse;width:100%;table-layout:fixed;margin:0}
    thead{display:table-header-group}
    @media print{body{width:192mm;max-width:none;margin:0}.quote-title{break-after:avoid}}
    td{padding:3px;vertical-align:middle;white-space:pre-line;overflow-wrap:anywhere;box-sizing:border-box}
    tr{break-inside:avoid}img{display:block;object-fit:contain;margin:auto}.logo{width:90px;height:90px}.product{width:42px;height:42px}
    .logo-slot{padding:0;text-align:center}@media print{*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
-  `;
-  doc.head.append(style);
+  `);
 
   const weights=Array.from({length:9},(_,i)=>sheet.getColumn(i+1).width??10), total=weights.reduce((a,b)=>a+b,0);
   function table(){
@@ -226,7 +223,6 @@ export async function printQuotation(data:QuoteData,fields:QuoteFields){
     tr.append(td);
    }
   }
-  await Promise.all(Array.from(doc.images).map(image=>image.decode().catch(()=>{})));
-  if(!popup.closed){popup.focus();popup.print()}
+  await printWhenReady(popup);
  }catch(e){popup.close();throw e}
 }

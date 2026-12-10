@@ -38,6 +38,7 @@ test('admin desktop navigation, catalog creation and export',async({page})=>{
  await page.getByLabel('SKU',{exact:true}).fill('BROWSER-CI-01');
  await page.getByLabel('Tên hàng',{exact:true}).fill('Browser test product');
  await page.getByRole('button',{name:'Lưu hàng hóa'}).click();
+ await expect(page.locator('.action-feedback.success')).toContainText('Thành công');
  await expect(page.getByRole('cell',{name:'BROWSER-CI-01',exact:true})).toBeVisible();
  const download=page.waitForEvent('download');
  await page.getByRole('button',{name:'Xuất Excel danh mục'}).click();
@@ -59,6 +60,18 @@ test('mobile navigation',async({page})=>{
  await page.getByRole('complementary',{name:'Điều hướng chính'}).getByRole('button',{name:'Hàng hóa',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Hàng hóa',exact:true,level:1})).toBeVisible();
  await expect(page.getByRole('button',{name:'Menu',exact:true})).toHaveAttribute('aria-expanded','false');
+ for(const viewport of [{width:390,height:844},{width:1024,height:768}]){
+  await page.setViewportSize(viewport);
+  const bottom=page.getByRole('navigation',{name:'Điều hướng điện thoại và máy tính bảng'});
+  const camera=bottom.getByRole('button',{name:'Mở chấm công'});
+  await expect(camera).toBeVisible();
+  const box=await camera.boundingBox();
+  expect(Math.abs(box.x+box.width/2-viewport.width/2)).toBeLessThan(3);
+  await camera.click();
+  await expect(page.getByRole('combobox',{name:'Chọn chức năng văn phòng'})).toHaveValue('attendance');
+  await expect(page.getByRole('button',{name:'Chấm công tháng PDF',exact:true})).toBeVisible();
+  await bottom.getByRole('button',{name:'Tổng quan',exact:true}).click();
+ }
 });
 
 test('order tax and charges appear in the order, quote and Excel', async ({page, request}) => {
@@ -272,6 +285,8 @@ test('admin edits a quotation and exports the original workbook layout',async({p
  await dialog.getByRole('button',{name:'In / Lưu PDF'}).click();
  const popup=await opened;
  await expect(popup.getByText('Nhân viên kiểm thử',{exact:true})).toBeVisible();
+ await popup.evaluate(()=>document.fonts.ready.then(()=>true));
+ await expect(popup.locator('body')).toHaveCSS('font-family',/Times New Roman.*Liberation Serif/);
  const pdf=await popup.pdf({preferCSSPageSize:true,printBackground:true});
  expect(pdf.subarray(0,5).toString()).toBe('%PDF-');
  await popup.close();
@@ -350,6 +365,7 @@ test('import costing refreshes after customs and logistics changes',async({page,
  await page.getByLabel('VAT không khấu trừ VNĐ',{exact:true}).fill('300000');
  await page.getByRole('button',{name:'Lưu thuế'}).click();
  await expect(page.getByRole('alert').filter({hasText:'không được vượt tổng VAT nhập khẩu'})).toBeVisible();
+ await expect(page.locator('.action-feedback.error')).toContainText('không được vượt tổng VAT nhập khẩu');
  await page.getByLabel('VAT không khấu trừ VNĐ',{exact:true}).fill('0');
  await page.getByRole('button',{name:'Lưu thuế'}).click();
  await expect(row.getByRole('cell',{name:'220.000',exact:true})).toBeVisible();
@@ -362,4 +378,28 @@ test('import costing refreshes after customs and logistics changes',async({page,
  await nav.getByRole('button',{name:'Giá vốn',exact:true}).click();
  await page.getByLabel('Đơn hàng',{exact:true}).selectOption({label:'CI-LANDED-ORDER'});
  await expect(page.getByRole('cell',{name:'1.100.000',exact:true})).toBeVisible();
+});
+
+
+test('attendance PDF embeds Vietnamese serif fonts',async({page})=>{
+ const {readFile}=require('node:fs/promises');
+ const now=new Date().toISOString();
+ await page.route('**/api/office/exports/attendance?*',route=>route.request().method()==='OPTIONS'?route.continue():route.fulfill({headers:{'Access-Control-Allow-Origin':'http://127.0.0.1:3000'},json:[{
+  actualIn:now,actualOut:now,breakMinutes:0,paidMinutes:60,status:'APPROVED',
+  membership:{employeeCode:'NV-01',employeeName:'Nguyễn Thị Ánh',department:{name:'Kế toán'}},
+ }]}));
+ await page.setViewportSize({width:390,height:844});
+ await page.goto('http://127.0.0.1:3000');
+ await page.getByLabel('Email').fill('browser-ci@example.invalid');
+ await page.getByLabel('Mật khẩu',{exact:true}).fill('Browser-CI-password-123');
+ await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+ await page.getByRole('button',{name:'Mở chấm công',exact:true}).click();
+ const downloading=page.waitForEvent('download');
+ await page.getByRole('button',{name:'Chấm công tháng PDF',exact:true}).click();
+ const download=await downloading;
+ expect(download.suggestedFilename()).toMatch(/^Cham-cong-toan-cong-ty-.*\.pdf$/);
+ const pdf=(await readFile(await download.path())).toString('latin1');
+ expect(pdf.startsWith('%PDF-')).toBeTruthy();
+ expect(pdf).toMatch(/LiberationSerif/);
+ expect(pdf).toMatch(/FontFile2/);
 });
