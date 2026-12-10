@@ -1,16 +1,52 @@
 import {Prisma,PrismaClient} from '@prisma/client';
-import {BadRequestException,ForbiddenException,UnauthorizedException} from '@nestjs/common';
+import {BadRequestException,ConflictException,ForbiddenException,NotFoundException,UnauthorizedException} from '@nestjs/common';
 import {readSession} from './auth';
 import {allowed} from './access';
 import {periodGuard,monthOf} from './period';
+import {auditCorrection,financeConflict,guardCorrectionPeriods} from './finance-correction';
 const zero=new Prisma.Decimal(0);
 function str(v:unknown,max=200){if(typeof v!=='string'||!v.trim()||v.trim().length>max)throw new BadRequestException('Invalid text');return v.trim();}
 function money(v:unknown){try{if(typeof v!=='string'||!/^\d{1,18}(\.\d{1,2})?$/.test(v))throw Error();return new Prisma.Decimal(v)}catch{throw new BadRequestException('Invalid amount')}}
-export async function cashPost(tx:Prisma.TransactionClient,b:{accountId:string;reference:string;date:Date;amount:Prisma.Decimal;description:string;source:string;sourceId?:string}){
- const now=new Date();const vnDay=(d:Date)=>Math.floor((d.getTime()+25200000)/86400000);if(vnDay(b.date)===vnDay(now)&&(b.date.getTime()+25200000)%86400000===0)b={...b,date:now};
- const a=await tx.cashAccount.findUnique({where:{id:b.accountId}});if(!a||!Number.isFinite(b.date.getTime())||b.date<a.openedAt||b.date>now||b.amount.isZero())throw new BadRequestException('Invalid cash account/date/amount');
- const entries=await tx.cashEntry.findMany({where:{accountId:a.id},orderBy:[{date:'asc'},{id:'asc'}],select:{date:true,amount:true}});let balance=a.opening;const daily=new Map<number,Prisma.Decimal>();for(const e of [...entries,{date:b.date,amount:b.amount}])daily.set(e.date.getTime(),(daily.get(e.date.getTime())??zero).plus(e.amount));for(const [,amount] of [...daily].sort((x,y)=>x[0]-y[0])){balance=balance.plus(amount);if(balance.lt(0))throw new BadRequestException('Insufficient cash balance');}
- return tx.cashEntry.create({data:b});
+type CashPosting={accountId:string;reference:string;date:Date;amount:Prisma.Decimal;description:string;source:string;sourceId?:string};
+type PostingBalance=Pick<CashPosting,'date'|'amount'>;
+
+function postingDate(date:Date){
+ const now=new Date();
+ const vnDay=(d:Date)=>Math.floor((d.getTime()+25200000)/86400000);
+ return vnDay(date)===vnDay(now)&&(date.getTime()+25200000)%86400000===0?now:date;
+}
+async function assertCashBalance(tx:Prisma.TransactionClient,accountId:string,entry?:PostingBalance,ignoreId?:string,opening?:Prisma.Decimal){
+ const account=await tx.cashAccount.findUnique({where:{id:accountId}});
+ if(!account||entry&&(!Number.isFinite(+entry.date)||entry.date<account.openedAt||entry.date>new Date()||entry.amount.isZero()))
+  throw new BadRequestException('Tài khoản, số tiền hoặc ngày ghi sổ không hợp lệ.');
+ const entries=await tx.cashEntry.findMany({
+  where:{accountId,...(ignoreId?{id:{not:ignoreId}}:{})},select:{date:true,amount:true},
+ });
+ const timeline=new Map<number,Prisma.Decimal>();
+ for(const row of entry?[...entries,entry]:entries)
+  timeline.set(+row.date,(timeline.get(+row.date)??zero).plus(row.amount));
+ let balance=opening??account.opening;
+ for(const timestamp of [...timeline.keys()].sort((a,b)=>a-b)){
+  balance=balance.plus(timeline.get(timestamp)!);
+  if(balance.lt(0))throw new BadRequestException('Insufficient cash balance: thao tác làm quỹ âm tại một thời điểm.');
+ }
+}
+export async function cashPost(tx:Prisma.TransactionClient,input:CashPosting){
+ const data={...input,date:postingDate(input.date)};
+ await assertCashBalance(tx,data.accountId,data);
+ return tx.cashEntry.create({data});
+}
+export async function correctCashPosting(tx:Prisma.TransactionClient,old:{id:string;accountId:string;date:Date}|null,input?:CashPosting) {
+ if(!old)return input?cashPost(tx,input):null;
+ await guardCorrectionPeriods(tx,old.date,...(input?[input.date]:[]));
+ if(!input){
+  await assertCashBalance(tx,old.accountId,undefined,old.id);
+  return tx.cashEntry.delete({where:{id:old.id}});
+ }
+ const data={...input,date:+input.date===+old.date?old.date:postingDate(input.date)};
+ if(data.accountId!==old.accountId)await assertCashBalance(tx,old.accountId,undefined,old.id);
+ await assertCashBalance(tx,data.accountId,data,old.id);
+ return tx.cashEntry.update({where:{id:old.id},data});
 }
 export class CashService{
  constructor(private db:PrismaClient){}
@@ -18,6 +54,39 @@ export class CashService{
  async accounts(token:string){await this.auth(token,'read');return this.db.$transaction(async tx=>{const accounts=await tx.cashAccount.findMany({orderBy:{code:'asc'}});const sums=await tx.cashEntry.groupBy({by:['accountId'],_sum:{amount:true}});const map=new Map(sums.map(s=>[s.accountId,s._sum.amount??zero]));return accounts.map(a=>({...a,balance:a.opening.plus(map.get(a.id)??zero)}));},{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});}
  async create(token:string,b:Record<string,unknown>){const u=await this.auth(token,'write');if(u.role!=='ADMIN')throw new ForbiddenException();const code=str(b.code,100),name=str(b.name),kind=str(b.kind),opening=money(b.opening);if(!['CASH','BANK'].includes(kind))throw new BadRequestException('Invalid account type');return this.db.$transaction(async tx=>{const openedAt=new Date();await periodGuard(tx,monthOf(openedAt));const a=await tx.cashAccount.create({data:{code,name,kind,opening,openedAt}});await tx.audit.create({data:{userId:u.id,action:'CREATE_CASH_ACCOUNT',entity:'CashAccount',entityId:a.id}});return a;});}
  async post(token:string,b:Record<string,unknown>){const u=await this.auth(token,'write'),accountId=str(b.accountId),reference=str(b.reference,100),description=str(b.description,500),amount=money(b.amount),kind=str(b.kind);if(amount.isZero()||!['IN','OUT','TRANSFER'].includes(kind))throw new BadRequestException('Invalid voucher');return this.db.$transaction(async tx=>{const date=new Date();await periodGuard(tx,monthOf(date));const e=await cashPost(tx,{accountId,reference:kind==='TRANSFER'?reference+':OUT':reference,date,amount:kind==='IN'?amount:amount.neg(),description,source:kind==='TRANSFER'?'TRANSFER':'MANUAL'});if(kind==='TRANSFER'){const dest=str(b.destination);if(dest===accountId)throw new BadRequestException('Same account');await cashPost(tx,{accountId:dest,reference:reference+':IN',date,amount,description,source:'TRANSFER'});}await tx.audit.create({data:{userId:u.id,action:kind,entity:'CashEntry',entityId:e.id}});return e;},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});}
+ async changeAccount(token:string,id:string,input?:Record<string,unknown>){
+  const user=await this.auth(token,'write');
+  if(user.role!=='ADMIN')throw new ForbiddenException();
+  const data=input?{code:str(input.code,100),name:str(input.name),kind:str(input.kind),opening:money(input.opening)}:null;
+  if(data&&!['CASH','BANK'].includes(data.kind))throw new BadRequestException('Loại tài khoản không hợp lệ.');
+  return this.db.$transaction(async tx=>{
+   const account=await tx.cashAccount.findUnique({where:{id},include:{_count:{select:{entries:true}}}});
+   if(!account)throw new NotFoundException('Không tìm thấy tài khoản quỹ.');
+   if(!data&&account._count.entries)throw new ConflictException('Tài khoản còn giao dịch. Xử lý các chứng từ liên kết trước khi xóa.');
+   if(!data||!data.opening.eq(account.opening)||data.kind!==account.kind){
+    await guardCorrectionPeriods(tx,account.openedAt);
+    if(data)await assertCashBalance(tx,id,undefined,undefined,data.opening);
+   }
+   const result=data?await tx.cashAccount.update({where:{id},data}):await tx.cashAccount.delete({where:{id}});
+   await auditCorrection(tx,user.id,'CashAccount',id,account,!!data);
+   return result;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable}).catch(financeConflict);
+ }
+ async changeManualEntry(token:string,id:string,input?:Record<string,unknown>){
+  const user=await this.auth(token,'write');
+  if(user.role!=='ADMIN')throw new ForbiddenException();
+  const data=input?{reference:str(input.reference,100),description:str(input.description,500),amount:money(input.amount)}:null;
+  return this.db.$transaction(async tx=>{
+   const entry=await tx.cashEntry.findUnique({where:{id}});
+   if(!entry)throw new NotFoundException('Không tìm thấy phiếu quỹ.');
+   if(entry.source!=='MANUAL')throw new ConflictException('Phiếu liên kết hoặc chuyển nội bộ phải được điều chỉnh từ nghiệp vụ gốc.');
+   const result=await correctCashPosting(tx,entry,data?{
+    ...data,accountId:entry.accountId,date:entry.date,source:'MANUAL',amount:entry.amount.lt(0)?data.amount.neg():data.amount,
+   }:undefined);
+   await auditCorrection(tx,user.id,'CashEntry',id,entry,!!data);
+   return result;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable}).catch(financeConflict);
+ }
  async daily(token:string,month:string){
   await this.auth(token,'read');
   if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))throw new BadRequestException('Invalid month');

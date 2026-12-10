@@ -179,20 +179,30 @@ export class ApiController {
  @Get('opening-debts') async openingDebts(@Headers('authorization') h:string,@Query('type') t:string,@Query('page') p='1'){return accounting.openingList(await checkedToken(h),t,Number(p));}
  @Post('opening-debts/import') async importOpeningDebts(@Headers('authorization') h:string,@Body() b:unknown){return accounting.importOpening(await checkedToken(h),b);}
  @Get('opening-debts/:id/payments') async openingHistory(@Headers('authorization') h:string,@Param('id') id:string){return accounting.openingHistory(await checkedToken(h),id);}
+ @Put('opening-payments/:id') async updateOpeningPayment(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return accounting.changePayment(await checkedToken(h),id,true,b??{});}
+ @Delete('opening-payments/:id') async deleteOpeningPayment(@Headers('authorization') h:string,@Param('id') id:string){return accounting.changePayment(await checkedToken(h),id,true);}
  @Post('opening-payments') async openingPayment(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return accounting.openingPayment(await checkedToken(h),b);}
  @Post('cash/reconcile/:id') async reconcileBank(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:unknown){return new CashService(database).reconcile(await checkedToken(h),id,b);}
  @Get('cash/daily') async cashDaily(@Headers('authorization') h:string,@Query('month') month:string){return new CashService(database).daily(await checkedToken(h),month);}
  @Get('cash/summary') async cashSummary(@Headers('authorization') h:string,@Query('year') y:string){return new CashService(database).summary(await checkedToken(h),Number(y));}
  @Get('cash/accounts') async cashAccounts(@Headers('authorization') h:string){return new CashService(database).accounts(await checkedToken(h));}
+ @Put('cash/accounts/:id') async updateCashAccount(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return new CashService(database).changeAccount(await checkedToken(h),id,b??{});}
+ @Delete('cash/accounts/:id') async deleteCashAccount(@Headers('authorization') h:string,@Param('id') id:string){return new CashService(database).changeAccount(await checkedToken(h),id);}
  @Post('cash/accounts') async createCash(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return new CashService(database).create(await checkedToken(h),b);}
+ @Put('cash/entries/:id') async updateCashEntry(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return new CashService(database).changeManualEntry(await checkedToken(h),id,b??{});}
+ @Delete('cash/entries/:id') async deleteCashEntry(@Headers('authorization') h:string,@Param('id') id:string){return new CashService(database).changeManualEntry(await checkedToken(h),id);}
  @Post('cash/entries') async cashPost(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return new CashService(database).post(await checkedToken(h),b);}
  @Get('cash/entries/:id') async cashEntries(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') m:string,@Query('page') p='1'){return new CashService(database).entries(await checkedToken(h),id,m,Number(p));}
  @Get('balances') async balances(@Headers('authorization') h:string,@Query('page') p='1',@Query('type') t='ALL'){return accounting.balances(await checkedToken(h),Number(p),t);}
  @Get('payments/:orderId') async paymentHistory(@Headers('authorization') h:string,@Param('orderId') id:string){return accounting.paymentHistory(await checkedToken(h),id);}
  @Post('orders/:id/reopen') async reopenOrder(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.reopen(await checkedToken(h),id,b??{});}
  @Post('orders/:id/complete') async completeOrder(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.complete(await checkedToken(h),id,b);}
+ @Put('payments/:id') async updatePayment(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return accounting.changePayment(await checkedToken(h),id,false,b??{});}
+ @Delete('payments/:id') async deletePayment(@Headers('authorization') h:string,@Param('id') id:string){return accounting.changePayment(await checkedToken(h),id,false);}
  @Post('payments') async payment(@Headers('authorization') h:string,@Body() b:Parameters<AccountingService['payment']>[1]){return accounting.payment(await checkedToken(h),b);}
  @Get('expenses') async expenses(@Headers('authorization') h:string,@Query('from') f:string,@Query('to') t:string,@Query('page') p='1',@Query('category') c=''){return accounting.expenses(await checkedToken(h),f,t,Number(p),c);}
+ @Put('expenses/:id') async updateExpense(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return accounting.changeExpense(await checkedToken(h),id,b??{});}
+ @Delete('expenses/:id') async deleteExpense(@Headers('authorization') h:string,@Param('id') id:string){return accounting.changeExpense(await checkedToken(h),id);}
  @Post('expenses') async expense(@Headers('authorization') h:string,@Body() b:Parameters<AccountingService['expense']>[1]){return accounting.expense(await checkedToken(h),b);}
  @Get('expenses/total') async expenseTotal(@Headers('authorization') h:string,@Query('from') f:string,@Query('to') t:string){return accounting.expenseTotal(await checkedToken(h),f,t);}
  @Get('costing/:id') async costing(@Headers('authorization') h:string,@Param('id') id:string){return logistics.costing(await checkedToken(h),id);}
