@@ -307,3 +307,59 @@ test('order entry pulls the correct catalog price and recomputes exchange rates'
   await expect.poll(async()=>Number(await unit.inputValue())).toBe(price/25000);
  }
 });
+
+test('import costing refreshes after customs and logistics changes',async({page,request})=>{
+ const email='browser-ci@example.invalid',password='Browser-CI-password-123';
+ const api='http://127.0.0.1:3001/api/';
+ const login=await request.post(api+'auth/login',{data:{email,password}});
+ expect(login.ok()).toBeTruthy();
+ const {token}=await login.json();
+ async function write(path,data){
+  const response=await request.post(api+path,{data,headers:{Authorization:'Bearer '+token}});
+  expect(response.ok(),await response.text()).toBeTruthy();
+  return response.json();
+ }
+ const product=await write('products',{sku:'CI-LANDED',name:'Hàng kiểm thử giá vốn'});
+ const partner=await write('partners',{code:'CI-LANDED-P',name:'Nhà cung cấp kiểm thử',supplier:true,customer:false});
+ await write('orders',{code:'CI-LANDED-ORDER',direction:'IMPORT',partnerId:partner.id,currency:'VND',exchangeRate:'1',
+  lines:[{productId:product.id,quantity:'2',unitPrice:'1000000'}]});
+ await page.goto('http://127.0.0.1:3000');
+ await page.getByLabel('Email').fill(email);
+ await page.getByLabel('Mật khẩu',{exact:true}).fill(password);
+ await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+ const nav=page.getByRole('complementary',{name:'Điều hướng chính'});
+ await nav.getByRole('button',{name:'Logistics',exact:true}).click();
+ await page.getByLabel('Đơn hàng',{exact:true}).selectOption({label:'CI-LANDED-ORDER'});
+ await page.getByLabel('Ngày',{exact:true}).fill('2024-04-04');
+ await page.getByLabel('Nội dung',{exact:true}).fill('Phí kiểm thử');
+ await page.getByLabel(/Chi phí VNĐ/).fill('100.000');
+ await page.getByRole('button',{name:'Thêm chi phí'}).click();
+ await expect(page.getByRole('cell',{name:'100.000',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Sửa chi phí'}).click();
+ await page.getByLabel(/Chi phí VNĐ/).fill('200.000');
+ await page.getByRole('button',{name:'Lưu chi phí'}).click();
+ await expect(page.getByRole('cell',{name:'200.000',exact:true})).toBeVisible();
+ await nav.getByRole('button',{name:'Thuế NK',exact:true}).click();
+ await page.getByLabel('Đơn hàng',{exact:true}).selectOption({label:'CI-LANDED-ORDER'});
+ const row=page.getByRole('row',{name:/CI-LANDED · Hàng kiểm thử/});
+ await expect(row.getByRole('cell',{name:'1.100.000',exact:true})).toBeVisible();
+ await row.getByRole('button',{name:'Nhập thuế'}).click();
+ await page.getByRole('button',{name:/Lấy tiền hàng/}).click();
+ await page.getByLabel('Thuế suất NK (%)',{exact:true}).fill('10');
+ await page.getByLabel('VAT (%)',{exact:true}).fill('10');
+ await page.getByLabel('VAT không khấu trừ VNĐ',{exact:true}).fill('300000');
+ await page.getByRole('button',{name:'Lưu thuế'}).click();
+ await expect(page.getByRole('alert').filter({hasText:'không được vượt tổng VAT nhập khẩu'})).toBeVisible();
+ await page.getByLabel('VAT không khấu trừ VNĐ',{exact:true}).fill('0');
+ await page.getByRole('button',{name:'Lưu thuế'}).click();
+ await expect(row.getByRole('cell',{name:'220.000',exact:true})).toBeVisible();
+ await expect(row.getByRole('cell',{name:'1.200.000',exact:true})).toBeVisible();
+ await nav.getByRole('button',{name:'Logistics',exact:true}).click();
+ await page.getByLabel('Đơn hàng',{exact:true}).selectOption({label:'CI-LANDED-ORDER'});
+ page.once('dialog',dialog=>dialog.accept());
+ await page.getByRole('button',{name:'Xóa chi phí'}).click();
+ await expect(page.getByRole('cell',{name:'Phí kiểm thử',exact:true})).toHaveCount(0);
+ await nav.getByRole('button',{name:'Giá vốn',exact:true}).click();
+ await page.getByLabel('Đơn hàng',{exact:true}).selectOption({label:'CI-LANDED-ORDER'});
+ await expect(page.getByRole('cell',{name:'1.100.000',exact:true})).toBeVisible();
+});

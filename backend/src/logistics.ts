@@ -5,6 +5,21 @@ import { readSession } from './auth';
 import { allowed } from './access';
 import { merchandise, allocate, importTax, landedCost } from './finance';
 const zero = new Prisma.Decimal(0);
+type ExpenseInput = {date:string;description:string;amountVnd:string};
+
+function expenseData(input:ExpenseInput) {
+ let amountVnd:Prisma.Decimal;
+ try { amountVnd=new Prisma.Decimal(input.amountVnd); }
+ catch { throw new BadRequestException('Chi phí logistics phải là số hợp lệ.'); }
+ if(!amountVnd.isFinite()||amountVnd.lte(0)||amountVnd.decimalPlaces()>2||amountVnd.gte('1000000000000000000'))
+  throw new BadRequestException('Chi phí logistics phải lớn hơn 0 và có tối đa 2 chữ số thập phân.');
+ const date=new Date(input.date);
+ if(typeof input.date!=='string'||!Number.isFinite(date.getTime()))
+  throw new BadRequestException('Ngày chi phí logistics không hợp lệ.');
+ if(typeof input.description!=='string'||!input.description.trim()||input.description.length>1000)
+  throw new BadRequestException('Nhập nội dung chi phí logistics từ 1 đến 1.000 ký tự.');
+ return {date,description:input.description.trim(),amountVnd};
+}
 export class LogisticsService {
  constructor(private db: PrismaClient) {}
  private async auth(token:string,action:'read'|'write') {
@@ -24,7 +39,7 @@ export class LogisticsService {
  const shares=allocate(logistics,goods);
  return order.lines.map((l,i)=>{
  const tax=l.tax?importTax(l.tax.customsValue,l.tax.dutyRate,l.tax.otherTax,l.tax.vatRate,l.tax.nonDeductibleVat):null;
- return {lineId:l.id,productId:l.productId,quantity:l.quantity,taxInput:l.tax,goods:goods[i],logistics:shares[i],tax,landed:tax?landedCost(goods[i],shares[i],tax.costTax,l.quantity):null};
+ return {lineId:l.id,productId:l.productId,quantity:l.quantity,taxInput:l.tax,suggestedCustomsValue:goods[i].toDecimalPlaces(2),goods:goods[i],logistics:shares[i],tax,landed:landedCost(goods[i],shares[i],tax?.costTax??zero,l.quantity)};
  });
  }
  async list(token:string,orderId:string) {
@@ -33,7 +48,7 @@ export class LogisticsService {
  }
  private async assertCostEditable(tx:Prisma.TransactionClient,orderId:string,status:string) {
   if(!['DRAFT','TRANSIT'].includes(status)) {
-   throw new ConflictException('Chỉ được xóa dữ liệu chi phí của đơn nháp hoặc đang vận chuyển.');
+   throw new ConflictException('Chỉ được thay đổi chi phí của đơn nháp hoặc đang vận chuyển.');
   }
   const posted=await tx.orderLine.findFirst({
    where:{orderId,OR:[{movements:{some:{}}},{lockedUnitCost:{not:null}}]},
@@ -69,29 +84,45 @@ export class LogisticsService {
  }
  async saveTax(token:string,lineId:string,input:Record<string,unknown>) {
  const u=await this.auth(token,'write');
- function num(k:string,scale:number,max:string){try{const v=input[k];if(typeof v!=='string'&&typeof v!=='number')throw new Error();const n=new Prisma.Decimal(v);if(!n.isFinite()||n.lt(0)||n.decimalPlaces()>scale||n.gte(max))throw new Error();return n;}catch{throw new BadRequestException('Invalid '+k);}}
+ function num(k:string,scale:number,max:string){try{const v=input[k];if(typeof v!=='string'&&typeof v!=='number')throw new Error();const n=new Prisma.Decimal(v);if(!n.isFinite()||n.lt(0)||n.decimalPlaces()>scale||n.gte(max))throw new Error();return n;}catch{throw new BadRequestException('Giá trị không hợp lệ: '+({customsValue:'trị giá tính thuế',dutyRate:'thuế suất nhập khẩu',otherTax:'thuế khác',vatRate:'VAT (0–100%)',nonDeductibleVat:'VAT không khấu trừ'} as Record<string,string>)[k]);}}
  const data={customsValue:num('customsValue',2,'1000000000000000000'),dutyRate:num('dutyRate',6,'1000'),otherTax:num('otherTax',2,'1000000000000000000'),vatRate:num('vatRate',6,'1.000001'),nonDeductibleVat:num('nonDeductibleVat',2,'1000000000000000000')};
- try{importTax(data.customsValue,data.dutyRate,data.otherTax,data.vatRate,data.nonDeductibleVat);}catch{throw new BadRequestException('Invalid tax amounts');}
+ try{importTax(data.customsValue,data.dutyRate,data.otherTax,data.vatRate,data.nonDeductibleVat);}catch{throw new BadRequestException('VAT không khấu trừ không được vượt tổng VAT nhập khẩu.');}
  return this.db.$transaction(async tx=>{
- const line=await tx.orderLine.findUnique({where:{id:lineId},include:{order:{include:{lines:{include:{movements:true}}}}}});
- if(!line||line.order.direction!=='IMPORT'||['COMPLETED','CANCELLED'].includes(line.order.status)||line.order.lines.some(l=>l.movements.length))throw new BadRequestException('Order cost is locked or invalid');
+ await periodGuard(tx,monthOf(new Date()));
+ const line=await tx.orderLine.findUnique({where:{id:lineId},include:{order:{select:{direction:true,status:true}}}});
+ if(!line||line.order.direction!=='IMPORT')throw new NotFoundException('Không tìm thấy dòng hàng nhập khẩu.');
+ await this.assertCostEditable(tx,line.orderId,line.order.status);
  const tax=await tx.importTax.upsert({where:{lineId},create:{lineId,...data},update:data});
  await tx.audit.create({data:{userId:u.id,action:'SAVE_TAX',entity:'ImportTax',entityId:tax.id}});
  return tax;
  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
- async addExpense(token:string,input:{orderId:string;date:string;description:string;amountVnd:string}) {
- const u=await this.auth(token,'write');
- let amount:Prisma.Decimal;
- try { amount=new Prisma.Decimal(input.amountVnd); } catch { throw new BadRequestException('Invalid amount'); }
- const date=new Date(input.date);
- if(!amount.isFinite()||amount.lte(0)||amount.decimalPlaces()>2||amount.gte('1000000000000000000')||!Number.isFinite(date.getTime())||typeof input.description!=='string'||!input.description.trim()||input.description.length>1000) throw new BadRequestException('Invalid expense');
- return this.db.$transaction(async tx=>{await periodGuard(tx,monthOf(date));
- const order=await tx.tradeOrder.findUnique({where:{id:input.orderId},include:{lines:{include:{movements:true}}}});
- if(!order||order.status==='CANCELLED'||order.status==='COMPLETED'||['DOMESTIC','DOMESTIC_PURCHASE'].includes(order.direction)||order.lines.some(l=>l.movements.length>0)) throw new BadRequestException('Order cost is locked or invalid');
- const expense=await tx.logistics.create({data:{orderId:order.id,date,description:input.description.trim(),amountVnd:amount}});
- await tx.audit.create({data:{userId:u.id,action:'ADD_LOGISTICS',entity:'Logistics',entityId:expense.id}});
- return expense;
- },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ async addExpense(token:string,input:ExpenseInput&{orderId:string}) {
+  const user=await this.auth(token,'write'),data=expenseData(input);
+  return this.db.$transaction(async tx=>{
+   await periodGuard(tx,monthOf(data.date));
+   const order=await tx.tradeOrder.findUnique({where:{id:input.orderId},select:{id:true,status:true,direction:true}});
+   if(!order||['DOMESTIC','DOMESTIC_PURCHASE'].includes(order.direction))
+    throw new NotFoundException('Không tìm thấy đơn nhập khẩu hoặc xuất khẩu.');
+   await this.assertCostEditable(tx,order.id,order.status);
+   const expense=await tx.logistics.create({data:{orderId:order.id,...data}});
+   await tx.audit.create({data:{userId:user.id,action:'ADD_LOGISTICS',entity:'Logistics',entityId:expense.id}});
+   return expense;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
+ async updateExpense(token:string,id:string,input:ExpenseInput) {
+  const user=await this.auth(token,'write'),data=expenseData(input);
+  return this.db.$transaction(async tx=>{
+   const fee=await tx.logistics.findUnique({where:{id},include:{order:{select:{status:true,direction:true}}}});
+   if(!fee||['DOMESTIC','DOMESTIC_PURCHASE'].includes(fee.order.direction))
+    throw new NotFoundException('Không tìm thấy chi phí logistics.');
+   const previousMonth=monthOf(fee.date),nextMonth=monthOf(data.date);
+   await periodGuard(tx,previousMonth);
+   if(nextMonth!==previousMonth)await periodGuard(tx,nextMonth);
+   await this.assertCostEditable(tx,fee.orderId,fee.order.status);
+   const expense=await tx.logistics.update({where:{id},data});
+   await tx.audit.create({data:{userId:user.id,action:'UPDATE_LOGISTICS',entity:'Logistics',entityId:id}});
+   return expense;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
 }
