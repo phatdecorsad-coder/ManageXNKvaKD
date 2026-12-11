@@ -143,3 +143,68 @@ test('attendance evidence and edit grants on isolated CI database',async()=>{
  await assert.rejects(office.accountProfile(p,users[1].id),{status:403});
  }finally{await db.$disconnect()}
 });
+
+test('direct attendance retries, late checkout, scoped replacements and Excel retry',async()=>{
+ assert.equal(process.env.ERP_TEST_DB,'1');
+ assert.equal(process.env.DATABASE_URL,'postgresql://ci:ci@localhost:5432/ci');
+ const {randomUUID}=require('node:crypto');
+ const db=new PrismaClient(),office=new OfficeService(db);
+ try{
+  const [admin,manager,owner,outsider]=await Promise.all(['ADMIN','SALES','SALES','SALES'].map((role,i)=>db.user.create({
+   data:{role,email:'direct-attendance-'+i+'@example.invalid',passwordHash:'test-only'},
+  })));
+  const [a,m,e,o]=[admin,manager,owner,outsider].map(user=>issueSession(user.id));
+  const department=await office.saveDepartment(a,{code:'DIRECT-ATT',name:'Test direct attendance',active:true});
+  const otherDepartment=await office.saveDepartment(a,{code:'DIRECT-OTHER',name:'Other department',active:true});
+  const add=(dept,userId,employeeCode,manager=false)=>office.saveMember(a,{departmentId:dept,userId,employeeCode,employeeName:employeeCode,approved:true,manager,hourlyRate:'30000'});
+  const self=await add(department.id,owner.id,'0001');
+  await add(department.id,manager.id,'0002',true);
+  await add(otherDepartment.id,outsider.id,'0003',true);
+  const photo='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=';
+  const local=new Date(Date.now()+7*3600000),end=new Date(+local+3600000);
+  const input={membershipId:self.id,requestId:randomUUID(),gpsAt:Date.now(),photoAt:Date.now(),photo,latitude:10.8,longitude:106.7,accuracy:10,
+   reason:'Ca trực tiếp thử',plannedEnd:end.toISOString().slice(11,16),nextDay:local.getUTCDate()!==end.getUTCDate(),breakMinutes:0};
+  await assert.rejects(office.checkIn(e,{...input,gpsAt:Date.now()-121000}),/Vị trí không còn mới/);
+  const attempts=await Promise.allSettled([office.checkIn(e,input),office.checkIn(e,input)]);
+  const successful=attempts.find(result=>result.status==='fulfilled');
+  assert(successful);
+  const row=successful.value;
+  assert.equal((await office.checkIn(e,input)).id,row.id);
+  assert.equal(await db.officeAttendance.count({where:{membershipId:self.id,actualOut:null}}),1);
+  const inPhoto=await db.officeEvidence.findUniqueOrThrow({where:{attendanceId_kind:{attendanceId:row.id,kind:'IN'}}});
+  assert.equal(+inPhoto.gpsObservedAt,input.gpsAt);
+  assert.equal(+inPhoto.clientCapturedAt,input.photoAt);
+  // Reproduce a scheduled open row and checkout after the grace period.
+  await db.officeAttendance.update({where:{id:row.id},data:{status:'OPEN',actualIn:new Date(Date.now()-7200000)}});
+  await db.setting.update({where:{key:'office-planned-end:'+row.id},data:{value:new Date(Date.now()-16*60000).toISOString()}});
+  const out={...input,requestId:randomUUID(),reason:'',gpsAt:Date.now()};
+  assert.equal((await office.attendanceCheck(e,out)).needsReason,true);
+  await assert.rejects(office.checkOut(e,row.id,out),{status:400});
+  const actual=await office.checkOut(e,row.id,{...out,reason:'Chốt sổ muộn'});
+  assert.equal(actual.status,'PENDING');
+  assert.match(actual.reason,/Ra muộn: Chốt sổ muộn/);
+  assert.equal(+(await office.checkOut(e,row.id,out)).actualOut,+actual.actualOut);
+  assert.equal(await db.officeEvidence.count({where:{attendanceId:row.id,kind:'OUT'}}),1);
+  const month=monthOf(actual.actualOut);
+  assert.equal((await office.attendanceReport(e,department.id,month)).rows.find(r=>r.id===row.id).periodPaidMinutes,null);
+  await office.approveAttendance(m,row.id,{approved:true,reason:'Đã đối chiếu'});
+  await assert.rejects(office.requestEvidenceReplacement(o,inPhoto.id,{reason:'Ngoài phạm vi'}),{status:403});
+  await office.requestEvidenceReplacement(m,inPhoto.id,{reason:'Ảnh bị tối'});
+  await assert.rejects(office.replaceEvidence(m,inPhoto.id,{photo}),{status:403});
+  assert.equal((await office.attendance(e,department.id,month)).find(r=>r.id===row.id).evidence.find(f=>f.id===inPhoto.id).canReplace,true);
+  await office.replaceEvidence(e,inPhoto.id,{photo});
+  await assert.rejects(office.replaceEvidence(e,inPhoto.id,{photo}),{status:400});
+  const replaced=await db.officeEvidence.findUniqueOrThrow({where:{id:inPhoto.id}});
+  assert.equal(replaced.latitude,inPhoto.latitude);
+  assert.equal(+replaced.capturedAt,+inPhoto.capturedAt);
+  await office.overtimePolicy(a,department.id,{rate:'80000',fixedRate:'180000'});
+  const other=await office.checkIn(e,{...input,requestId:randomUUID(),gpsAt:Date.now(),workMode:'fixed',workName:'Hỗ trợ vận hành'});
+  assert.equal(other.workName,'Hỗ trợ vận hành');
+  assert.equal(other.fixedPay.toString(),'180000');
+  assert.equal(other.overtimeRate.toString(),'0');
+  const sheet={employeeCode:'0001',departmentCode:'DIRECT-ATT',actualIn:'2024-03-08 08:10:59',actualOut:'2024-03-08 17:15:59',breakMinutes:60,reason:'Excel'};
+  assert.deepEqual(await office.importAttendance(a,department.id,{rows:[sheet],skipExisting:true}),{imported:1,skipped:0});
+  assert.deepEqual(await office.importAttendance(a,department.id,{rows:[sheet],skipExisting:true}),{imported:0,skipped:1});
+  assert.equal((await db.officeAttendance.findFirstOrThrow({where:{reason:'Excel',membershipId:self.id}})).paidMinutes,480);
+ }finally{await db.$disconnect();}
+});

@@ -30,6 +30,10 @@ async function quotationTemplateAccess(h:string|undefined){
  if(user?.role!=='ADMIN')throw new ForbiddenException();
  return t;
 }
+function directAttendanceInput(body:Record<string,unknown>|undefined){
+ if(typeof body?.requestId!=='string')throw new BadRequestException('Thiếu mã thao tác. Vui lòng tải lại trang chấm công.');
+ return body;
+}
 async function checkedModule(h:string|undefined,module:string){const t=await checkedToken(h);const claims=sessionClaims(t)!;const u=await database.user.findUniqueOrThrow({where:{id:claims.id},select:{role:true}});if(u.role!=='ADMIN'){const row=await database.setting.findUnique({where:{key:'module-restrictions:'+claims.id}});const policy=row?.value as Record<string,unknown>|undefined;if(policy?.[module]===false)throw new ForbiddenException('Module bị giới hạn');}return t;}
 async function checkedToken(h:string|undefined,allowPasswordChange=false){const t=token(h),claims=sessionClaims(t);if(!claims)throw new UnauthorizedException();const u=await database.user.findUnique({where:{id:claims.id},select:{active:true,sessionVersion:true}});if(!u?.active||u.sessionVersion!==claims.version)throw new UnauthorizedException();if(!allowPasswordChange&&(await database.setting.findUnique({where:{key:'password-change-required:'+claims.id}}))?.value===true)throw new ForbiddenException('Cần đổi mật khẩu');return t;}
 @Controller()
@@ -104,6 +108,8 @@ export class ApiController {
  @Post('office/attendance/:id/edit-grant') async officeGrantEdit(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.grantAttendanceEdit(await checkedModule(h,'attendance'),id,b);}
  @Post('office/attendance/:id/edit') async officeEditAttendance(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.editAttendance(await checkedModule(h,'attendance'),id,b);}
 
+ @Post('office/evidence/:id/request-replacement') async officeEvidenceRequest(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.requestEvidenceReplacement(await checkedModule(h,'attendance'),id,b??{});}
+ @Post('office/evidence/:id/replace') async officeEvidenceReplace(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.replaceEvidence(await checkedModule(h,'attendance'),id,b??{});}
  @Get('office/evidence/:id') async officeEvidence(@Headers('authorization') h:string,@Param('id') id:string){return office.viewEvidence(await checkedModule(h,'attendance'),id);}
  @Post('office/evidence/purge') async officePurgeEvidence(@Headers('authorization') h:string){return office.purgeEvidence(await checkedModule(h,'attendance'));}
 
@@ -113,9 +119,9 @@ export class ApiController {
  @Post('office/company-links') async officeAddCompanyLink(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.changeCompanyLink(await checkedToken(h),null,b??{});}
  @Put('office/company-links/:id') async officeEditCompanyLink(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.changeCompanyLink(await checkedToken(h),id,b??{});}
  @Delete('office/company-links/:id') async officeDeleteCompanyLink(@Headers('authorization') h:string,@Param('id') id:string){return office.changeCompanyLink(await checkedToken(h),id);}
- @Post('office/attendance/check-in') async officeCheckIn(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.checkIn(await checkedModule(h,'attendance'),b);}
- @Post('office/attendance/:id/check-out') async officeCheckOut(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.checkOut(await checkedModule(h,'attendance'),id,b);}
- @Get('office/departments/:id/attendance/report') async officeAttendanceReport(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') month:string,@Query('membershipId') member?:string){return office.attendanceReport(await checkedModule(h,'attendance'),id,month,member);}
+ @Post('office/attendance/check-in') async officeCheckIn(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.checkIn(await checkedModule(h,'attendance'),directAttendanceInput(b));}
+ @Post('office/attendance/:id/check-out') async officeCheckOut(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.checkOut(await checkedModule(h,'attendance'),id,directAttendanceInput(b));}
+ @Get('office/departments/:id/attendance/report') async officeAttendanceReport(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') month:string,@Query('membershipId') member?:string,@Query('memberships') selected?:string){return office.attendanceReport(await checkedModule(h,'attendance'),id,month,member,selected);}
  @Get('office/departments/:id/attendance') async officeAttendance(@Headers('authorization') h:string,@Param('id') id:string,@Query('month') month:string){return office.attendance(await checkedModule(h,'attendance'),id,month);}
  @Post('office/attendance/:id/allocation') async officeSaveAllocation(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.saveAttendanceAllocation(await checkedModule(h,'payroll'),id,b);}
  @Post('office/attendance/:id/approve') async officeApproveAttendance(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.approveAttendance(await checkedModule(h,'attendance'),id,b);}
