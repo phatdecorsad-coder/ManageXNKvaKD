@@ -1,5 +1,5 @@
-import {BadRequestException,ServiceUnavailableException} from '@nestjs/common';
-import {detectTemplate,fillTemplate} from './office-template';
+import {BadRequestException,PayloadTooLargeException,ServiceUnavailableException} from '@nestjs/common';
+import {detectTemplate,fillTemplate,quotationTemplateLimit} from './office-template';
 import type {TradeService} from './trade';
 
 type Quote=Awaited<ReturnType<TradeService['quotation']>>;
@@ -22,9 +22,42 @@ function normalized(text:string){
 }
 function file(input:Record<string,unknown>){
  const {format,data}=input;
- if((format!=='docx'&&format!=='xlsx')||typeof data!=='string'||data.length>1398104||!/^([A-Za-z0-9+/]+={0,2})$/.test(data))
-  throw new BadRequestException('Chọn mẫu DOCX hoặc XLSX dung lượng tối đa 1 MiB.');
+ if(format!=='docx'&&format!=='xlsx')throw new BadRequestException('Chọn mẫu DOCX hoặc XLSX.');
+ if(Buffer.isBuffer(data)&&data.length<=quotationTemplateLimit)return {format,data};
+ if(typeof data!=='string'||data.length>1398104||!/^[A-Za-z0-9+/]+={0,2}$/.test(data))
+  throw new BadRequestException('Chọn mẫu DOCX hoặc XLSX dung lượng tối đa 50 MiB.');
  return {format,data:Buffer.from(data,'base64')};
+}
+export async function readQuotationTemplateUpload(stream:AsyncIterable<Buffer>,length?:string){
+ const metadataLimit=16384;
+ const limit=quotationTemplateLimit+metadataLimit+4;
+ const size=Number(length);
+ if(size>limit)throw new PayloadTooLargeException('Tệp mẫu vượt 50 MiB.');
+ // Preallocate for browser requests with Content-Length. Keep the chunked path bounded.
+ const body=Number.isSafeInteger(size)&&size>=4?Buffer.allocUnsafe(size):null;
+ const chunks:Buffer[]=[];
+ let offset=0;
+ for await(const chunk of stream){
+  const end=offset+chunk.length;
+  if(end>limit)throw new PayloadTooLargeException('Tệp mẫu vượt 50 MiB.');
+  if(body){
+   if(end>body.length)throw new BadRequestException('Kích thước tệp không hợp lệ.');
+   chunk.copy(body,offset);
+  }else chunks.push(chunk);
+  offset=end;
+ }
+ if(offset<4||(body&&offset!==body.length))throw new BadRequestException('Tệp tải lên chưa đầy đủ.');
+ const bytes=body??Buffer.concat(chunks,offset);
+ const metadataLength=bytes.readUInt32BE(0),start=4+metadataLength;
+ if(!metadataLength||metadataLength>metadataLimit||start>=bytes.length)
+  throw new BadRequestException('Thông tin mẫu không hợp lệ.');
+ if(bytes.length-start>quotationTemplateLimit)throw new PayloadTooLargeException('Tệp mẫu vượt 50 MiB.');
+ let metadata:unknown;
+ try{metadata=JSON.parse(bytes.toString('utf8',4,start));}
+ catch{throw new BadRequestException('Thông tin mẫu không hợp lệ.');}
+ if(!metadata||typeof metadata!=='object'||Array.isArray(metadata))
+  throw new BadRequestException('Thông tin mẫu không hợp lệ.');
+ return {...metadata,data:bytes.subarray(start)} as Record<string,unknown>;
 }
 function decimal(value:unknown){
  const n=Number(value);
@@ -140,7 +173,7 @@ async function convertPdf(document:Buffer,format:string){
   return pdf;
  }catch{throw new ServiceUnavailableException('Dịch vụ chuyển PDF không trả về tệp hợp lệ. Có thể tải bản DOCX hoặc XLSX gốc.');}
 }
-export async function generateQuotationTemplate(input:Record<string,unknown>,quote:Quote){
+export async function generateQuotationTemplate(input:Record<string,unknown>,quote:Quote,binary=false){
  const {format,data,slots}=await markers(input);
  const {fields}=sourceValues(quote);
  const mappings=input.mappings;
@@ -156,5 +189,5 @@ export async function generateQuotationTemplate(input:Record<string,unknown>,quo
  catch(error){throw new BadRequestException(error instanceof Error?error.message:'Không điền được mẫu.');}
  const output=input.output==='pdf'?'pdf':format;
  if(output==='pdf')document=await convertPdf(document,format);
- return {format:output,data:document.toString('base64')};
+ return {format:output,data:binary?document:document.toString('base64')};
 }

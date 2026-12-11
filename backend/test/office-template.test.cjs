@@ -41,3 +41,18 @@ test('quotation Excel totals are written as numbers and formulas remain unchange
  assert.match(xml,/<c r="A1" t="n"><v>1210<\/v><\/c>/);
  assert.match(xml,/<f>A1\*2<\/f>/);
 });
+test('binary quotation uploads accept larger Office packages and reject oversize requests',async()=>{
+ const {Readable}=require('node:stream');
+ const {readQuotationTemplateUpload}=require('../dist/quotation-template');
+ const {quotationTemplateLimit}=require('../dist/office-template');
+ const zip=await JSZip.loadAsync(await word());
+ zip.file('word/media/additional-data.bin',Buffer.alloc(2*1024*1024));
+ const document=await zip.generateAsync({type:'nodebuffer',compression:'STORE'});
+ const metadata=Buffer.from(JSON.stringify({format:'docx'})),prefix=Buffer.alloc(4);
+ prefix.writeUInt32BE(metadata.length);
+ const input=await readQuotationTemplateUpload(Readable.from([prefix,metadata,document]),String(prefix.length+metadata.length+document.length));
+ assert.equal(input.format,'docx');
+ assert.deepEqual(input.data,document);
+ assert.equal((await detectTemplate(input.data,'docx',true)).length,2);
+ await assert.rejects(readQuotationTemplateUpload(Readable.from([]),String(quotationTemplateLimit+20000)),{status:413});
+});

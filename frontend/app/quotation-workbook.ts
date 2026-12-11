@@ -3,7 +3,7 @@
 import type {Cell,Worksheet} from 'exceljs';
 import {save} from './export-data';
 import {applyPrintStyle,printFont,printWhenReady} from './print-style';
-import type {OrderFinancials} from './order-financials';
+import {formatOrderMoney,type OrderFinancials} from './order-financials';
 
 export type QuoteLine = {id:string;description:string;manufacturer:string};
 type QuoteDefaults = {
@@ -181,48 +181,99 @@ export async function printQuotation(data:QuoteData,fields:QuoteFields){
  const popup=window.open('','_blank');
  if(!popup)throw new Error('Hãy cho phép mở cửa sổ để in báo giá.');
  try{
-  const {sheet,images,last}=await workbookFor(data,fields);
+  const {sheet,images}=await workbookFor(data,fields);
   if(popup.closed)return;
   const doc=popup.document;doc.title='Báo giá '+fields.code;
   applyPrintStyle(doc,`
-   @page{size:A4 portrait;margin:9mm}
-   body{margin:auto;color:#111;max-width:192mm;font-family:${printFont}}
-   table{border-collapse:collapse;width:100%;table-layout:fixed;margin:0}
-   thead{display:table-header-group}
-   @media print{body{width:192mm;max-width:none;margin:0}.quote-title{break-after:avoid}}
-   td{padding:3px;vertical-align:middle;white-space:pre-line;overflow-wrap:anywhere;box-sizing:border-box}
-   tr{break-inside:avoid}img{display:block;object-fit:contain;margin:auto}.logo{width:90px;height:90px}.product{width:42px;height:42px}
-   .logo-slot{padding:0;text-align:center}@media print{*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+   @page {size:A4 portrait;margin:10mm}
+   body {max-width:190mm;margin:auto;color:#111;font:10pt ${printFont};line-height:1.28}
+   p {margin:0 0 6pt;white-space:pre-line;overflow-wrap:break-word}
+   header {display:grid;grid-template-columns:30mm 1fr;align-items:center;gap:6mm}
+   header img {max-width:100%;max-height:22mm;object-fit:contain}
+   header strong {font-size:12pt}
+   header p {margin:2pt 0}
+   h1 {font-size:17pt;color:#a92318;text-align:center;margin:8pt 0 6pt;break-after:avoid}
+   h2 {font-size:11pt;margin:7pt 0 4pt;break-after:avoid}
+   .customer {display:grid;grid-template-columns:1.3fr 1fr;gap:6mm;margin-bottom:6pt;break-inside:avoid}
+   dl {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2pt 6pt;margin:0}
+   dt {font-weight:bold;color:#982217}
+   dd {margin:0;overflow-wrap:anywhere}
+   .items {border-collapse:collapse;width:100%;table-layout:fixed}
+   .items thead {display:table-header-group}
+   .items th,.items td {border:1px solid #403b37;padding:3pt;vertical-align:middle;white-space:pre-line;overflow-wrap:anywhere;box-sizing:border-box}
+   .items td {font-size:8pt!important}
+   .items th {background:#982217;color:#fff;font-size:8pt;overflow-wrap:normal}
+   .items tr {break-inside:avoid}
+   .items td:nth-child(n+7) {white-space:nowrap;overflow-wrap:normal;text-align:right;font-variant-numeric:tabular-nums}
+   .product {display:block;width:100%;height:11mm;object-fit:contain;margin:auto}
+   .summary {display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin:8pt 0;break-inside:avoid}
+   .money {width:100%;border-collapse:collapse}
+   .money th,.money td {padding:3pt 4pt;border-bottom:1px solid #ded4cf}
+   .money th {text-align:left}
+   .money td {text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+   .money tr:last-child {background:#982217;color:#fff;font-weight:bold}
+   .signatures {display:grid;grid-template-columns:1fr 1fr;text-align:center;gap:8mm;margin-top:10pt;break-inside:avoid}
+   @media print {*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
   `);
-
-  const weights=Array.from({length:9},(_,i)=>sheet.getColumn(i+1).width??10), total=weights.reduce((a,b)=>a+b,0);
-  function table(){
-   const result=doc.createElement('table'),cols=doc.createElement('colgroup');
-   for(const weight of weights){const col=doc.createElement('col');col.style.width=(weight*100/total)+'%';cols.append(col)}
-   result.append(cols);doc.body.append(result);return result;
+  function element<K extends keyof HTMLElementTagNameMap>(tag:K,parent:HTMLElement,text=''){
+   const node=doc.createElement(tag);
+   if(text)node.textContent=text;
+   parent.append(node);return node;
   }
-  const heading=table().createTBody(),itemTable=table(),itemHead=itemTable.createTHead(),items=itemTable.createTBody(),tailTable=table().createTBody();
-  const tailStart=last-18;
-  const merges=new Map<string,{colSpan:number;rowSpan:number}>();
-  const covered=new Set<string>();
-  for(const span of [...sheet.model.merges,'A1:B5']){
-   const [a,b]=span.split(':').map(address=>sheet.getCell(address));
-   const r1=Number(a.row),r2=Number(b.row),c1=Number(a.col),c2=Number(b.col);
-   merges.set(r1+':'+c1,{colSpan:c2-c1+1,rowSpan:r2-r1+1});
-   for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++)if(r!==r1||c!==c1)covered.add(r+':'+c);
+  function details(parent:HTMLElement,values:[string,string][]){
+   const list=element('dl',parent);
+   for(const [label,value] of values)if(value){element('dt',list,label);element('dd',list,value);}
   }
-  for(let r=1;r<=last;r++){
-   const row=sheet.getRow(r);if(row.hidden)continue;
-   const section=r<16?heading:r===16?itemHead:r<tailStart?items:tailTable;
-   const tr=section.insertRow();tr.style.height=(row.height??14)+'pt';
-   if(r===7)tr.className='quote-title';
-   for(let c=1;c<=9;c++){
-    const key=r+':'+c;if(covered.has(key))continue;
-    const td=printCell(doc,row.getCell(c),r,c,images);
-    const merge=merges.get(key);if(merge){td.colSpan=merge.colSpan;td.rowSpan=merge.rowSpan}
-    tr.append(td);
-   }
+  const header=element('header',doc.body),logo=element('img',header);
+  logo.src=new URL(images.get('A1')??'/pdc-quotation-logo.png',window.location.href).href;
+  logo.alt='';
+  const company=element('div',header);
+  element('strong',company,fields.companyName);
+  if(fields.taxCode)element('p',company,'Mã số thuế: '+fields.taxCode);
+  if(fields.companyAddress)element('p',company,fields.companyAddress);
+  if(fields.companyContact)element('p',company,fields.companyContact);
+  element('h1',doc.body,fields.title);
+  if(fields.configuration)element('p',doc.body,fields.configuration);
+  const info=element('section',doc.body);info.className='customer';
+  details(info,[['Khách hàng',fields.customer],['Địa chỉ lắp đặt',fields.address],['Liên hệ',fields.contact]]);
+  details(info,[['Mã báo giá',fields.code],['Ngày lập',asDate(fields.date)],['Người báo giá',fields.staff],['SĐT',fields.phone],['Hiệu lực',fields.validity]]);
+  element('p',doc.body,fields.intro);
+  if(data.currency!=='VND')element('p',doc.body,'Đơn giá: '+data.currency+' · Tỷ giá: '+data.exchangeRate+' VND · Thành tiền: VND');
+  if(fields.section)element('h2',doc.body,fields.section);
+  const itemTable=element('table',doc.body);itemTable.className='items';
+  const cols=element('colgroup',itemTable);
+  for(const width of [5,10,27,10,8,6,6,14,14])element('col',cols).style.width=width+'%';
+  const head=itemTable.createTHead().insertRow();
+  for(const label of ['STT','Mã SP','Hạng mục / Quy cách','Hãng SX','Hình ảnh','ĐVT','SL','Đơn giá','Thành tiền'])element('th',head,label);
+  const rows=itemTable.createTBody();
+  for(let r=18;r<18+data.lines.length;r++){
+   const tr=rows.insertRow();
+   for(let c=1;c<=9;c++)tr.append(printCell(doc,sheet.getRow(r).getCell(c),r,c,images));
   }
+  const summary=element('section',doc.body);summary.className='summary';
+  const specifications=element('div',summary);
+  const capacity=Number(fields.panelCount)*Number(fields.watts)/1000;
+  const daily=capacity*Number(fields.sunHours)*Number(fields.efficiency)/100;
+  details(specifications,[['Công suất mỗi tấm',fields.watts?fields.watts+' Wp':''],
+   ['Giờ nắng đỉnh',fields.sunHours?fields.sunHours+' giờ/ngày':''],['Hiệu suất',fields.efficiency?fields.efficiency+'%':''],
+   ['Công suất dàn pin',capacity>0?decimals.format(capacity)+' kWp':''],
+   ['Sản lượng ước tính',daily>0?decimals.format(daily)+' kWh/ngày':'']]);
+  const totals=element('table',summary);totals.className='money';
+  for(const [label,amount] of [
+   ['Cộng tiền hàng',data.grossTotal],['Chiết khấu',data.discountTotal],['Khoản cộng',data.totals.otherChargesTotal],
+   ['Tổng trước VAT',data.totals.preTaxTotal],['Tiền VAT ('+data.orderTaxRate+'%)',data.totals.orderTaxAmount],['Tổng thanh toán',data.totals.payableTotal],
+  ]){
+   const tr=totals.insertRow();
+   element('th',tr,label);element('td',tr,formatOrderMoney(amount));
+  }
+  if(fields.serviceLife)element('p',doc.body,fields.serviceLife);
+  if(data.otherCharges.length)element('p',doc.body,'Khoản cộng: '+data.otherCharges.map(charge=>charge.name+' '+formatOrderMoney(charge.amountVnd)+(charge.note?' ('+charge.note+')':'')).join(' · '));
+  if(data.orderTaxNote)element('p',doc.body,'Ghi chú thuế: '+data.orderTaxNote);
+  for(const [label,value] of [['Ghi chú',fields.notes],['Thông tin doanh nghiệp',fields.about],['Điều khoản và thanh toán',fields.terms]]){
+   if(value){element('h2',doc.body,label);element('p',doc.body,value);}
+  }
+  const signatures=element('section',doc.body);signatures.className='signatures';
+  element('p',signatures,fields.signature);element('p',signatures,fields.customerSignature);
   await printWhenReady(popup);
  }catch(e){popup.close();throw e}
 }
