@@ -26,6 +26,16 @@ test('module deletions enforce finance and trade permissions, ownership and acco
   const imported=await draft('IMPORT','IMPORT'),exported=await draft('EXPORT','EXPORT');
   const lineId=imported.lines[0].id;
   const feeInput={date:'2024-02-03T09:00:00+07:00',description:'Test freight',amountVnd:'100'};
+  for(const direction of ['DOMESTIC','DOMESTIC_PURCHASE']){
+   const order=await draft(direction,direction);
+   const freight=await logistics.addExpense(accountant,{orderId:order.id,...feeInput});
+   assert.equal((await logistics.list(accountant,order.id))[0].id,freight.id);
+   const shipment=await shipping.save(trader,order.id,'shipments',{forwarder:'Xe nội địa'});
+   assert.equal((await shipping.list(trader,order.id)).shipments[0].id,shipment.id);
+   await assert.rejects(logistics.saveTax(accountant,order.lines[0].id,{customsValue:1000,dutyRate:0,otherTax:0,vatRate:0,nonDeductibleVat:0}),{status:404});
+   await shipping.remove(trader,order.id,'shipments',shipment.id);
+   await logistics.deleteExpense(admin,freight.id);
+  }
   const cost=async()=>(await logistics.costing(admin,imported.id))[0];
   assert.equal((await cost()).suggestedCustomsValue.toString(),'1000');
   const fee=await logistics.addExpense(accountant,{orderId:imported.id,...feeInput});
