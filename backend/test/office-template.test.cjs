@@ -8,3 +8,36 @@ async function word(){const z=new JSZip();z.file('[Content_Types].xml','<Types/>
 test('Word split runs, header, unhighlighted text and unchanged media',async()=>{const data=await word();const fields=await detectTemplate(data,'docx');assert.equal(fields.length,2);const output=await fillTemplate(data,'docx',{field_1:'A & B <C>',field_2:'PHAT'});const z=await JSZip.loadAsync(output);const xml=await z.file('word/document.xml').async('string');assert.match(xml,/A &amp; B &lt;C&gt;/);assert.match(xml,/>\.\.\.\.</);assert.match(await z.file('word/header1.xml').async('string'),/PHAT/);assert.deepEqual(await z.file('word/media/logo.png').async('nodebuffer'),Buffer.from([1,2,3]));assert.equal((await detectTemplate(data,'docx')).length,2)});
 test('Excel yellow cells across sheets, formulas untouched, input is literal text',async()=>{const z=new JSZip();z.file('[Content_Types].xml','<Types/>');z.file('xl/workbook.xml',`<workbook xmlns="${X}"/>`);z.file('xl/styles.xml',`<styleSheet xmlns="${X}"><fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/></patternFill></fill></fills><cellXfs><xf fillId="0"/><xf fillId="1"/></cellXfs></styleSheet>`);for(let i=1;i<=2;i++)z.file('xl/worksheets/sheet'+i+'.xml',`<worksheet xmlns="${X}"><sheetData><row r="1"><c r="A1" s="1" t="inlineStr"><is><t>....</t></is></c><c r="B1" s="1"><f>SUM(1,2)</f><v>3</v></c></row></sheetData><mergeCells><mergeCell ref="A1:A2"/></mergeCells></worksheet>`);const data=await z.generateAsync({type:'nodebuffer'});assert.equal((await detectTemplate(data,'xlsx')).length,2);const out=await JSZip.loadAsync(await fillTemplate(data,'xlsx',{field_1:'=1+1',field_2:'00123'}));const xml=await out.file('xl/worksheets/sheet1.xml').async('string');assert.match(xml,/t="inlineStr"/);assert.match(xml,/>=1\+1</);assert.match(xml,/<f>SUM\(1,2\)<\/f>/);assert.match(xml,/ref="A1:A2"/);assert.match(await out.file('xl/worksheets/sheet2.xml').async('string'),/>00123</)});
 test('Reject invalid file, missing field and unsupported macro',async()=>{await assert.rejects(detectTemplate(Buffer.from('bad'),'docx'));const data=await word();await assert.rejects(fillTemplate(data,'docx',{field_1:'x'}));const z=await JSZip.loadAsync(data);z.file('word/vbaProject.bin','macro');await assert.rejects(detectTemplate(await z.generateAsync({type:'nodebuffer'}),'docx'))});
+test('quotation Word markers preserve surrounding text and formatting',async()=>{
+ const {analyzeQuotationTemplate,generateQuotationTemplate}=require('../dist/quotation-template');
+ const zip=await JSZip.loadAsync(await word());
+ zip.file('word/document.xml',`<w:document xmlns:w="${W}"><w:body><w:p><w:r><w:t>Khách hàng: </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>{{customer}}</w:t></w:r></w:p></w:body></w:document>`);
+ zip.remove('word/header1.xml');
+ const input={format:'docx',data:(await zip.generateAsync({type:'nodebuffer'})).toString('base64')};
+ const quote={defaults:{companyName:'PHAT DECORS'},partner:{name:'Công ty Ắc & Việt'},company:{},fields:null,createdAt:new Date('2026-12-11'),code:'BG-TEST',currency:'VND',orderTaxRate:'10',lines:[],totals:{payableTotal:'1210'}};
+ const analyzed=await analyzeQuotationTemplate(input,quote);
+ assert.equal(analyzed.slots[0].suggested,'customer');
+ await assert.rejects(generateQuotationTemplate({...input,mappings:{field_1:'fake'}},quote),{status:400});
+ const generated=await generateQuotationTemplate({...input,mappings:{field_1:'customer'}},quote);
+ assert.equal(generated.format,'docx');
+ const result=await JSZip.loadAsync(Buffer.from(generated.data,'base64'));
+ const xml=await result.file('word/document.xml').async('string');
+ assert.match(xml,/Khách hàng:/);
+ assert.match(xml,/<w:b\/>/);
+ assert.match(xml,/Công ty Ắc &amp; Việt/);
+ assert.deepEqual(await result.file('word/media/logo.png').async('nodebuffer'),Buffer.from([1,2,3]));
+});
+test('quotation Excel totals are written as numbers and formulas remain unchanged',async()=>{
+ const zip=new JSZip();
+ zip.file('[Content_Types].xml','<Types/>');
+ zip.file('xl/workbook.xml',`<workbook xmlns="${X}"/>`);
+ zip.file('xl/styles.xml',`<styleSheet xmlns="${X}"><fills><fill/></fills><cellXfs><xf fillId="0"/></cellXfs></styleSheet>`);
+ zip.file('xl/worksheets/sheet1.xml',`<worksheet xmlns="${X}"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>{{payable}}</t></is></c><c r="B1"><f>A1*2</f><v>0</v></c></row></sheetData></worksheet>`);
+ const data=await zip.generateAsync({type:'nodebuffer'});
+ assert.equal((await detectTemplate(data,'xlsx')).length,0);
+ assert.equal((await detectTemplate(data,'xlsx',true))[0].marker,'payable');
+ const output=await JSZip.loadAsync(await fillTemplate(data,'xlsx',{field_1:1210},true));
+ const xml=await output.file('xl/worksheets/sheet1.xml').async('string');
+ assert.match(xml,/<c r="A1" t="n"><v>1210<\/v><\/c>/);
+ assert.match(xml,/<f>A1\*2<\/f>/);
+});
