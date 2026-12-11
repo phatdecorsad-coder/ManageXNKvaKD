@@ -2,6 +2,7 @@
 
 import {useEffect,useState,type FormEvent} from 'react';
 import CatalogDialog from './catalog-dialog';
+import QuotationTemplateAssistant from './quotation-template-assistant';
 import {request} from './api-client';
 import {exportQuotationExcel,initialQuote,printQuotation,type QuoteData,type QuoteFields} from './quotation-workbook';
 
@@ -56,6 +57,7 @@ export default function QuotationDialog({id,token,admin,onClose}:{id:string;toke
    <p><b>{draft.code}</b> · {draft.customer} · {data.lines.length} dòng hàng</p>
    <button disabled={busy} type="button" onClick={()=>void output('excel')}>Tải báo giá Excel</button>{' '}
    <button disabled={busy} type="button" onClick={()=>void output('print')}>In / Lưu PDF</button>
+   {admin&&<QuotationTemplateAssistant key={id} id={id} token={token} code={data.code}/>}
    {admin&&<form onSubmit={save} style={{display:'block'}}>
     <p>Đơn giá, số lượng, giảm giá và thuế lấy từ đơn hàng. Chỉnh trong đơn để các tổng tiền tự đồng bộ.</p>
     {groups.map(([heading,fields],i)=><details key={heading} open={i===0?true:undefined}>
