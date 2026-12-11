@@ -31,7 +31,7 @@ function productData(input: Record<string, unknown>) {
 }
 export class CatalogService {
   constructor(private readonly db: PrismaClient) {}
-  async list(token: string, search = '', page = 1, size = 50, includeImages = true, orderDirection?:string) {
+  async list(token: string, search = '', page = 1, size = 50, includeImages = true, orderDirection?:string, includeStock=false) {
     const user=await authorize(this.db,token,'products','read');
     if(orderDirection){
       if(!['IMPORT','EXPORT','DOMESTIC_PURCHASE'].includes(orderDirection))throw new BadRequestException('Loại đơn không hợp lệ');
@@ -40,7 +40,14 @@ export class CatalogService {
     if (!Number.isSafeInteger(page)||page<1||page>100000||!Number.isSafeInteger(size)||size<1||size>100||search.length>200) throw new BadRequestException('Invalid pagination');
     const where: Prisma.ProductWhereInput = search ? {OR:[{sku:{contains:search,mode:'insensitive'}},{name:{contains:search,mode:'insensitive'}},{category:{contains:search,mode:'insensitive'}}]} : {};
     const [items,total] = await this.db.$transaction([this.db.product.findMany({where,orderBy:{sku:'asc'},skip:(page-1)*size,take:size,...(includeImages?{}:{omit:{imageUrl:true}})}),this.db.product.count({where})]);
-    return {items:items.map(p=>{const {purchasePrice,salePrice,...rest}=p;return {...rest,salePrice,...(orderDirection?{orderPriceVnd:isPurchase(orderDirection as Direction)?purchasePrice:salePrice}:{}),...(['ADMIN','DIRECTOR','ACCOUNTANT'].includes(user.role)?{purchasePrice,margin:purchasePrice!=null&&salePrice!=null?salePrice.minus(purchasePrice):null}:{})}}),total,page,size};
+    const showStock=includeStock&&allowed(user.role,'warehouse','read');
+    const stock=showStock&&items.length?await this.db.stockMovement.groupBy({
+      by:['productId'],
+      where:{productId:{in:items.map(item=>item.id)}},
+      _sum:{quantitySigned:true},
+    }):[];
+    const quantities=new Map(stock.map(row=>[row.productId,row._sum.quantitySigned?.toString()??'0']));
+    return {items:items.map(p=>{const {purchasePrice,salePrice,...rest}=p;return {...rest,salePrice,...(showStock?{stockQuantity:quantities.get(p.id)??'0'}:{}),...(orderDirection?{orderPriceVnd:isPurchase(orderDirection as Direction)?purchasePrice:salePrice}:{}),...(['ADMIN','DIRECTOR','ACCOUNTANT'].includes(user.role)?{purchasePrice,margin:purchasePrice!=null&&salePrice!=null?salePrice.minus(purchasePrice):null}:{})}}),total,page,size};
   }
   async createPurchaseProduct(token:string,input:Record<string,unknown>){
     const user=await authorize(this.db,token,'products','read');

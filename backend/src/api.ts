@@ -142,7 +142,7 @@ export class ApiController {
  @Put('settings/sidebar-watermark') async saveSidebarWatermark(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return system.saveSidebarWatermark(await checkedToken(h),b);}
  @Get('settings/company') async company(@Headers('authorization') h:string){return system.settings(await checkedToken(h));}
  @Put('settings/company') async saveCompany(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return system.saveSettings(await checkedToken(h),b);}
- @Get('products') async products(@Headers('authorization') h:string,@Query('search') s='',@Query('page') p='1',@Query('images') images='1',@Query('orderDirection') d?:string){return catalog.list(await checkedToken(h),s,Number(p),50,images!=='0',d);}
+ @Get('products') async products(@Headers('authorization') h:string,@Query('search') s='',@Query('page') p='1',@Query('images') images='1',@Query('orderDirection') d?:string,@Query('stock') stock?:string){return catalog.list(await checkedToken(h),s,Number(p),50,images!=='0',d,stock==='1');}
  @Get('products/:id/order-price') async productOrderPrice(@Headers('authorization') h:string,@Param('id') id:string,@Query('direction') d:string){return catalog.orderPrice(await checkedToken(h),id,d);}
  @Get('products/:id/image') async productImage(@Headers('authorization') h:string,@Param('id') id:string){return catalog.image(await checkedToken(h),id);}
  @Put('products/:id/image') async saveProductImage(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return catalog.saveImage(await checkedToken(h),id,b);}

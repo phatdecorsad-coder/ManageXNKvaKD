@@ -160,5 +160,9 @@ test('import to sale inventory lifecycle',async()=>{
  const stock=(await inv.balances(keeper,a.id)).find(row=>row.product.id===localProduct.id);
  assert.equal(stock.quantity.toString(),'7');
  assert.equal(stock.value.toString(),'770');
+ const quantity=async (actor,sku)=>(await catalog.list(actor,sku,1,50,false,undefined,true)).items.find(item=>item.sku===sku)?.stockQuantity;
+ assert.equal(await quantity(keeper,p.sku),'5');
+ assert.equal(await quantity(trader,localProduct.sku),'7');
+ assert.equal(await quantity(sales,localProduct.sku),undefined);
  }finally{await db.$disconnect()}
 });
