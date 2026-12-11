@@ -165,8 +165,8 @@ export class OfficeService{
  async closeSchedule(token:string,b:Record<string,unknown>){const u=await this.actor(token),departmentId=field(b.departmentId),day=validDay(b.day),closed=b.closed;if(typeof closed!=='boolean')throw new BadRequestException();if(!closed&&u.role!=='ADMIN')throw new ForbiddenException();return this.db.$transaction(async tx=>{await fence(tx);await this.scope(tx,u,departmentId,true);const date=new Date(day);
  const monday=+date-((date.getUTCDay()+6)%7)*86400000;
  const days=b.week===true?Array.from({length:7},(_,i)=>new Date(monday+i*86400000).toISOString().slice(0,10)):[day];
- const rows=[],changedAt=new Date();
- for(const d of days)rows.push(await tx.officeScheduleClosure.upsert({where:{departmentId_day:{departmentId,day:d}},create:{departmentId,day:d,closed,changedById:u.id,changedAt},update:{closed,changedById:u.id,changedAt}}));
+ const rows=[];
+ for(const d of days)rows.push(await tx.officeScheduleClosure.upsert({where:{departmentId_day:{departmentId,day:d}},create:{departmentId,day:d,closed},update:{closed}}));
  await tx.audit.create({data:{userId:u.id,action:closed?'CLOSE':'REOPEN',entity:'OfficeSchedule',entityId:departmentId+':'+days[0]}});
  return b.week===true?rows:rows[0]},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
  async scheduleHistory(token:string,departmentId:string){

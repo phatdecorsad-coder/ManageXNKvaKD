@@ -56,7 +56,8 @@ test('office schedule capacity and closure on isolated CI database',async()=>{
  assert.equal((await office.shifts(loser.token,dept.id,begin,finish)).length,1);
  const closed=await office.closeSchedule(manager,{departmentId:dept.id,day,closed:true,week:true});
  assert.equal(closed.length,7);
- assert.equal(closed[0].changedById,managerUser.id);
+ const history=await office.scheduleHistory(manager,dept.id);
+ assert.ok(history.some(entry=>entry.action==='CLOSE'&&entry.entityId===dept.id+':'+closed[0].day&&entry.user.email===managerUser.email));
  assert.equal((await office.quotaRange(manager,loc.id,closed[0].day,closed[6].day)).filter(q=>q.closed).length,7);
  await assert.rejects(office.saveQuota(manager,{locationId:loc.id,day,capacity:3}),/đã chốt/);
  await assert.rejects(office.registerShift(manager,{...shift(loser,'13:00','17:00'),editId:extra.id}));
