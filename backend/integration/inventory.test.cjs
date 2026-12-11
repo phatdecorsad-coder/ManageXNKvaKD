@@ -120,11 +120,12 @@ test('import to sale inventory lifecycle',async()=>{
  const purchase=await trade.createDraft(trader,options);
  const financials={orderTaxRate:'10',orderTaxNote:'VAT đầu vào',otherCharges:[{name:'Giao hàng',amountVnd:'100'}]};
  await trade.updateFinancials(accountant,purchase.id,financials);
+ await new LogisticsService(db).addExpense(accountant,{orderId:purchase.id,date:new Date().toISOString(),description:'Phí nhận hàng',amountVnd:'20'});
  const inbound={reference:'CI-INTERNAL-4',direction:'IN',quantity:'4',lineId:purchase.lines[0].id,productId:localProduct.id,warehouseId:a.id};
  const before=await inv.orders(keeper,'DOMESTIC_PURCHASE',1,purchase.id);
  assert.equal(before[0].lines[0].remaining.toString(),'10');
  const localIn=await inv.post(keeper,inbound);
- assert.equal(localIn.unitCost.toString(),'110');
+ assert.equal(localIn.unitCost.toString(),'112');
  const after=await inv.orders(keeper,'DOMESTIC_PURCHASE',1,purchase.id);
  assert.equal(after[0].lines[0].remaining.toString(),'6');
  await assert.rejects(trade.updateFinancials(accountant,purchase.id,{...financials,otherCharges:[]}),/giá vốn/);
@@ -133,7 +134,7 @@ test('import to sale inventory lifecycle',async()=>{
  const purchaseMovement=ledger.find(r=>r.id===lastIn.id);
  assert.equal(purchaseMovement.quantityBefore.toString(),'4');
  assert.equal(purchaseMovement.quantityAfter.toString(),'10');
- assert.equal(purchaseMovement.movementValue.toString(),'660');
+ assert.equal(purchaseMovement.movementValue.toString(),'672');
  assert.equal(purchaseMovement.customs,null);
  assert.equal(ledger.find(r=>r.id===first.id).customs.duty.toString(),'40000');
  const now=new Date().toISOString();
@@ -151,7 +152,7 @@ test('import to sale inventory lifecycle',async()=>{
  const exportOrder=await trade.createDraft(trader,{...options,code:'CI-EXPORT-LOCAL',direction:'EXPORT',
   lines:[{productId:localProduct.id,quantity:'3',unitPrice:'200'}]});
  const exported=await inv.post(keeper,{...inbound,reference:'CI-EXPORT-LOCAL',direction:'OUT',quantity:'3',lineId:exportOrder.lines[0].id});
- assert.equal(exported.unitCost.toString(),'110');
+ assert.equal(exported.unitCost.toString(),'112');
  assert.equal((await inv.slipData(keeper,[exported.id])).direction,'OUT');
  await trade.complete(trader,exportOrder.id,{recognizedAt:new Date().toISOString()});
  await trade.reopen(token,exportOrder.id,{reason:'Kiểm tra phiếu xuất kho'});
@@ -159,7 +160,7 @@ test('import to sale inventory lifecycle',async()=>{
  await trade.complete(trader,exportOrder.id,{recognizedAt:new Date().toISOString()});
  const stock=(await inv.balances(keeper,a.id)).find(row=>row.product.id===localProduct.id);
  assert.equal(stock.quantity.toString(),'7');
- assert.equal(stock.value.toString(),'770');
+ assert.equal(stock.value.toString(),'784');
  const quantity=async (actor,sku)=>(await catalog.list(actor,sku,1,50,false,undefined,true)).items.find(item=>item.sku===sku)?.stockQuantity;
  assert.equal(await quantity(keeper,p.sku),'5');
  assert.equal(await quantity(trader,localProduct.sku),'7');

@@ -52,7 +52,7 @@ export class ReportsService {
  if(!shipped.eq(l.quantity)) incomplete.push(l.id);
  cost=cost.plus(movements.reduce((s,m)=>s.plus(m.quantitySigned.abs().mul(m.unitCost)),zero));
  }
- if(o.direction==='EXPORT') logistics=logistics.plus(o.logistics.reduce((s,l)=>s.plus(l.amountVnd),zero));
+ logistics=logistics.plus(o.logistics.reduce((s,l)=>s.plus(l.amountVnd),zero));
  }
  const revenue=domestic.plus(exports), manualOperating=(expenses._sum.netAmount??zero).plus(expenses._sum.nonDeductibleVat??zero),operating=manualOperating.plus(payrollExpense);
  const beforeTax=incomplete.length?null:revenue.minus(cost).minus(logistics).minus(operating);

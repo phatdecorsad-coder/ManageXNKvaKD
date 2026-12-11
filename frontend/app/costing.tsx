@@ -4,8 +4,10 @@ import {request} from './api-client';
 import {catalogPrice} from './catalog-price';
 import ExportButtons from './export-buttons';
 import CatalogDialog from './catalog-dialog';
+import {labels} from './trade-direction';
+import OrderFinancialEditor,{orderSummary,type OrderFinancials} from './order-financials';
 
-type Order={id:string;code:string;status:string;lines:{id:string;product:{sku:string;name:string}}[]};
+type Order=OrderFinancials&{id:string;code:string;status:string;lines:{id:string;product:{sku:string;name:string}}[]};
 type Cost={
  lineId:string;quantity:string;goods:string;logistics:string;suggestedCustomsValue:string;
  taxInput:Record<string,string>|null;
@@ -29,6 +31,8 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
  const [fee,setFee]=useState(emptyFee),[feeId,setFeeId]=useState('');
  const [line,setLine]=useState<Cost|null>(null),[tax,setTax]=useState<Record<string,string>>({});
  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
+ const [taxEditor,setTaxEditor]=useState(false);
+ const domestic=direction==='DOMESTIC'||direction==='DOMESTIC_PURCHASE';
  const logistics=mode==='Logistics',taxMode=mode==='Thuế NK';
  const order=orders.find(o=>o.id===id);
  const write=['ADMIN','ACCOUNTANT'].includes(role);
@@ -40,10 +44,10 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
   request<Order[]>('orders?includeArchived=1&direction='+direction+'&page='+page,token)
    .then(rows=>{if(current)setOrders(rows)}).catch(e=>{if(current)setError(message(e))});
   return()=>{current=false};
- },[token,direction,page]);
+ },[token,direction,page,revision]);
 
  useEffect(()=>{
-  if(!id)return;
+  if(!id||(taxMode&&domestic))return;
   let current=true;
   if(logistics){
    request<Fee[]>('logistics/'+id,token).then(rows=>{if(current)setFees(rows)})
@@ -53,10 +57,10 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
     .catch(e=>{if(current)setError(message(e))});
   }
   return()=>{current=false};
- },[id,token,logistics,revision]);
+ },[id,token,logistics,revision,taxMode,domestic]);
 
  function selectOrder(next:string){
-  setId(next);setLine(null);setFeeOpen(false);setFeeId('');setFee(emptyFee);
+  setId(next);setTaxEditor(false);setLine(null);setFeeOpen(false);setFeeId('');setFee(emptyFee);
   setCosts([]);setFees([]);setError('');setNotice('');
  }
  function editTax(cost:Cost){
@@ -111,19 +115,20 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
  const costRows=costs.map(row=>[name(row.lineId),row.quantity,row.goods,row.logistics,row.tax?.duty,row.tax?.vat,row.tax?.costTax,row.landed.total,row.landed.unitCost,row.tax?'Đã nhập':'Chưa nhập']);
  return <div className="panel">
   <ExportButtons name={mode+'-'+(order?.code??'')} scope="Đơn hàng đã chọn" rows={logistics?
-   [['Ngày','Nội dung','Chi phí VNĐ'],...fees.map(f=>[f.date,f.description,f.amountVnd])]:[columns,...costRows]}/>
+   [['Ngày','Nội dung','Chi phí VNĐ'],...fees.map(f=>[f.date,f.description,f.amountVnd])]:taxMode&&domestic?[['Nội dung','Số tiền (VNĐ)','Ghi chú'],...(order?orderSummary(order):[])]:[columns,...costRows]}/>
   {error&&!line&&!feeOpen&&<p role="alert">{error}</p>}
   {notice&&<p role="status">{notice}</p>}
-  {logistics&&<label>Loại đơn<select aria-label="Loại đơn" value={direction} disabled={busy} onChange={e=>{setDirection(e.target.value);setOrders([]);selectOrder('');setPage(1)}}>
-   <option value="IMPORT">Nhập khẩu</option><option value="EXPORT">Xuất khẩu</option>
+  {(logistics||taxMode)&&<label>Loại đơn<select aria-label="Loại đơn" value={direction} disabled={busy} onChange={e=>{setDirection(e.target.value);setOrders([]);selectOrder('');setPage(1)}}>
+   {Object.entries(labels).filter(([key])=>logistics||key!=='EXPORT').map(([key,label])=><option key={key} value={key}>{label}</option>)}
   </select></label>}
   <label>Đơn hàng<select aria-label="Đơn hàng" value={id} disabled={busy} onChange={e=>selectOrder(e.target.value)}>
    <option value="">Chọn đơn</option>{orders.map(o=><option key={o.id} value={o.id}>{o.code}</option>)}
   </select></label>
   <button disabled={busy||page===1} onClick={()=>{selectOrder('');setPage(v=>v-1)}}>Trước</button>{' '}
   <button disabled={busy||orders.length<50} onClick={()=>{selectOrder('');setPage(v=>v+1)}}>Sau</button>
-  {id&&write&&!canEdit&&<p>Chi phí chỉ được thay đổi với đơn nháp hoặc đang vận chuyển, trước khi khóa giá vốn.</p>}
+  {id&&!(taxMode&&domestic)&&write&&!canEdit&&<p>Chi phí chỉ được thay đổi với đơn nháp hoặc đang vận chuyển, trước khi khóa giá vốn.</p>}
   {id&&logistics&&<>
+   {domestic&&<p>Ghi chi phí logistics thực tế tại đây. Nếu chi phí đã nằm trong khoản cộng của đơn mua, hãy đối chiếu để tránh tính trùng vào giá vốn.</p>}
    {canEdit&&<button type="button" className="module-primary" disabled={busy} onClick={()=>{setFeeId('');setFee(emptyFee);setError('');setFeeOpen(true)}}>Thêm chi phí</button>}
    {canEdit&&feeOpen&&<CatalogDialog title={feeId?'Sửa chi phí logistics':'Thêm chi phí logistics'} busy={busy} onClose={()=>setFeeOpen(false)}>
     <form onSubmit={saveFee}>{error&&<p role="alert">{error}</p>}
@@ -144,7 +149,13 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
     </tr>)}</tbody>
    </table>
   </>}
-  {id&&!logistics&&<>
+  {taxMode&&domestic&&order&&<section>
+   <h2>Thuế và khoản cộng của đơn {order.code}</h2>
+   <dl>{orderSummary(order).map(([label,value,note],index)=><div key={index}><dt>{label}</dt><dd>{fmt(value)} đ{note?' · '+note:''}</dd></div>)}</dl>
+   {write&&order.status!=='CANCELLED'&&<button type="button" onClick={()=>setTaxEditor(true)}>Sửa thuế và khoản cộng</button>}
+   {taxEditor&&<OrderFinancialEditor key={order.id} order={order} token={token} isImport={false} onClose={()=>setTaxEditor(false)} onSaved={()=>{setTaxEditor(false);setNotice('Đã cập nhật thuế và khoản cộng.');setRevision(v=>v+1)}}/>}
+  </section>}
+  {id&&!logistics&&!(taxMode&&domestic)&&<>
    <div className="table-scroll"><table><thead><tr>
     {columns.map(t=><th key={t}>{t}</th>)}{taxMode&&(canEdit||canDelete)&&<th>Thao tác</th>}
    </tr></thead><tbody>

@@ -60,7 +60,7 @@ export class LogisticsService {
   const user=await this.auth(token,'write');
   return this.db.$transaction(async tx=>{
    const fee=await tx.logistics.findUnique({where:{id},include:{order:{select:{status:true,direction:true}}}});
-   if(!fee||['DOMESTIC','DOMESTIC_PURCHASE'].includes(fee.order.direction)) throw new NotFoundException('Không tìm thấy chi phí logistics.');
+   if(!fee) throw new NotFoundException('Không tìm thấy chi phí logistics.');
    await periodGuard(tx,monthOf(fee.date));
    if(user.role!=='ADMIN')await this.assertCostEditable(tx,fee.orderId,fee.order.status);
    await tx.logistics.delete({where:{id}});
@@ -102,7 +102,7 @@ export class LogisticsService {
   return this.db.$transaction(async tx=>{
    await periodGuard(tx,monthOf(data.date));
    const order=await tx.tradeOrder.findUnique({where:{id:input.orderId},select:{id:true,status:true,direction:true}});
-   if(!order||['DOMESTIC','DOMESTIC_PURCHASE'].includes(order.direction))
+   if(!order)
     throw new NotFoundException('Không tìm thấy đơn nhập khẩu hoặc xuất khẩu.');
    await this.assertCostEditable(tx,order.id,order.status);
    const expense=await tx.logistics.create({data:{orderId:order.id,...data}});
@@ -114,7 +114,7 @@ export class LogisticsService {
   const user=await this.auth(token,'write'),data=expenseData(input);
   return this.db.$transaction(async tx=>{
    const fee=await tx.logistics.findUnique({where:{id},include:{order:{select:{status:true,direction:true}}}});
-   if(!fee||['DOMESTIC','DOMESTIC_PURCHASE'].includes(fee.order.direction))
+   if(!fee)
     throw new NotFoundException('Không tìm thấy chi phí logistics.');
    const previousMonth=monthOf(fee.date),nextMonth=monthOf(data.date);
    await periodGuard(tx,previousMonth);

@@ -267,7 +267,8 @@ export class InventoryService {
  const order=await tx.tradeOrder.findUniqueOrThrow({where:{id:line.orderId},include:{lines:{include:{tax:true},orderBy:{id:'asc'}},logistics:true}});
  const goods=order.lines.map(l=>merchandise(l.quantity,l.unitPrice,order.exchangeRate).minus(l.discountVnd));
  const domestic=order.direction==='DOMESTIC_PURCHASE';
- const shares=allocate(domestic?orderTotals(order).otherChargesTotal:order.logistics.reduce((s,l)=>s.plus(l.amountVnd),zero),goods);
+ const logistics=order.logistics.reduce((s,l)=>s.plus(l.amountVnd),zero);
+ const shares=allocate(domestic?logistics.plus(orderTotals(order).otherChargesTotal):logistics,goods);
  const i=order.lines.findIndex(l=>l.id===line.id),tax=order.lines[i].tax;
  if(!domestic&&!tax)throw new BadRequestException('Chưa có dữ liệu Thuế NK cho dòng hàng này. Hãy lưu thông tin thuế trước khi nhập kho.');
  linkedCost=landedCost(goods[i],shares[i],!domestic&&tax?importTax(tax.customsValue,tax.dutyRate,tax.otherTax,tax.vatRate,tax.nonDeductibleVat).costTax:zero,line.quantity).unitCost.toDecimalPlaces(4);
