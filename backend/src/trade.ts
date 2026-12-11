@@ -57,6 +57,7 @@ export class TradeService {
  async listOrders(token:string,direction:Direction,page=1,archiveMode: "include"|"only"|"exclude"="exclude") {
  const u=await auth(this.db,token,'trade','read');
  this.checkDirection(u.role,direction);
+ if(archiveMode==='only'&&u.role!=='ADMIN')throw new ForbiddenException();
  if(!Number.isSafeInteger(page)||page<1||page>100000) throw new BadRequestException('Invalid page');
  const markers=await this.db.setting.findMany({where:{key:{startsWith:'deleted-order:'}},select:{key:true}});
  const archived=new Set(markers.map(({key})=>key.slice('deleted-order:'.length)));

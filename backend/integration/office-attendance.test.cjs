@@ -61,7 +61,7 @@ test('attendance evidence and edit grants on isolated CI database',async()=>{
  await office.purgeEvidence(a);
  const purged=await db.officeEvidence.findUniqueOrThrow({where:{id:evidence.id}});
  assert.equal(purged.data,null);assert.equal(purged.latitude,10.8);
- const previousDay=new Date(Date.now()-7*86400000).toISOString().slice(0,10);
+ const previousDay='2024-01-10';
  const bulk={employeeCode:'001',actualIn:previousDay+' 08:00',actualOut:previousDay+' 17:00',breakMinutes:60,reason:'Import giờ Việt Nam'};
  await assert.rejects(office.importAttendance(e,dept.id,{rows:[bulk]}),{status:403});
  await assert.rejects(office.importAttendance(a,dept.id,{rows:[bulk,bulk]}),/Bản ghi 2.*chồng lấn/);
