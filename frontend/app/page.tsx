@@ -19,7 +19,7 @@ import Dashboard from './dashboard';
 import Cash from './cash';
 import Periods from './periods';
 import System from './system';
-import Office from './office';
+import Office,{officeHref,officeModuleLabel} from './office';
 import {EmployeeAttendanceLink,OwnProfilePage} from './employee-profile';
 import CompanyLinks from './company-links';
 import AccountAuth from './account-auth';
@@ -37,16 +37,25 @@ export default function Home(){
  }
  const navbar = useRef<HTMLElement>(null);
  const officePage = page==='Quản lý văn phòng';
- const [attendanceShortcut,setAttendanceShortcut]=useState(0);
+ const [officeSection,setOfficeSection]=useState('');
  const [stockOrder,setStockOrder]=useState<{id:string;direction:Direction}|undefined>();
  const tradeDirection=(Object.keys(tradeLabels) as Direction[]).find(direction=>tradeLabels[direction]===page);
  const [attendanceLink,setAttendanceLink]=useState<{memberId:string;departmentId:string}|null>(null);
  useEffect(()=>{
   const query=new URLSearchParams(window.location.search);
+  function restoreOffice(){
+   const section=new URLSearchParams(window.location.search).get('office');
+   setOfficeSection(section??'');
+   if(section!==null)setPage('Quản lý văn phòng');
+   else if(!window.location.search)setPage('Dashboard');
+  }
+  if(query.has('office'))restoreOffice();
+  window.addEventListener('popstate',restoreOffice);
   const memberId=query.get('attendance'),departmentId=query.get('department');
   if(memberId&&departmentId&&memberId.length<=120&&departmentId.length<=120){
    setAttendanceLink({memberId,departmentId});setPage('Bảng chấm công nhân viên');
   }
+  return()=>window.removeEventListener('popstate',restoreOffice);
  },[]);
  const [session,setSession]=useState<{token:string;role:string;mustChangePassword?:boolean}|null>(null),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[search,setSearch]=useState(''),[index,setIndex]=useState(1),[data,setData]=useState<Awaited<ReturnType<typeof products>>|null>(null);
  const signedIn = !!session && !session.mustChangePassword;
@@ -95,15 +104,19 @@ export default function Home(){
  async function saveProduct(e:FormEvent){e.preventDefault();if(!session||saving)return;setSaving(true);setError('');try{const input=productInput(draft);
  await request('products'+(editing?'/'+editing:''),session.token,input,editing?'PUT':'POST',true);setEditing(null);setDraft({});setRefresh(v=>v+1)}catch(e){setError(e instanceof Error?e.message:'Không thể lưu')}finally{setSaving(false)}}
  async function signIn(e:FormEvent){e.preventDefault();setBusy(true);setError('');try{setSession(await login(email,password));setPassword('');setShowPassword(false)}catch(e){setError(e instanceof Error?e.message:'Đăng nhập thất bại')}finally{setBusy(false)}}
- function navigate(item:string){
-  setPage(item);setStockOrder(undefined);setOpen(false);setDraft({});setEditing(null);
-  setAttendanceShortcut(0);
- }
- function goToAttendance(){
-  setPage('Quản lý văn phòng');setOpen(false);setStockOrder(undefined);setDraft({});setEditing(null);
-  setAttendanceShortcut(value=>value+1);
+ function openOffice(section:string){
+  const url=officeHref(section);
+  if(window.location.search!==url)window.history.pushState(null,'',url);
+  setPage('Quản lý văn phòng');setOfficeSection(section);setOpen(false);
   window.scrollTo(0,0);
  }
+ function navigate(item:string){
+  if(item==='Quản lý văn phòng'){openOffice('');return;}
+  if(new URLSearchParams(window.location.search).has('office'))window.history.pushState(null,'',window.location.pathname);
+  setPage(item);setStockOrder(undefined);setOpen(false);setDraft({});setEditing(null);
+  setOfficeSection('');
+ }
+ function goToAttendance(){openOffice('attendance');}
  if(!session||session.mustChangePassword)return <AccountAuth session={session} onSession={setSession}/>;
 
  return <div className={'shell'+(dark?' dark':'')}>
@@ -116,17 +129,17 @@ export default function Home(){
  <button type="button" className="navbar-icon" onClick={toggleTheme} aria-label={dark?'Giao diện sáng':'Giao diện tối'} title={dark?'Giao diện sáng':'Giao diện tối'}>
   <span aria-hidden="true">{dark?'☀':'☾'}</span>
  </button>
- <button type="button" className="navbar-icon" aria-label="Đăng xuất" title="Đăng xuất" onClick={()=>{setSession(null);setData(null);setError('');setPage('Dashboard');setAttendanceShortcut(0);setOpen(false);setDraft({});setEditing(null);setSearch('');setIndex(1)}}>
+ <button type="button" className="navbar-icon" aria-label="Đăng xuất" title="Đăng xuất" onClick={()=>{setSession(null);setData(null);setError('');setPage('Dashboard');setOfficeSection('');if(new URLSearchParams(window.location.search).has('office'))window.history.replaceState(null,'',window.location.pathname);setOpen(false);setDraft({});setEditing(null);setSearch('');setIndex(1)}}>
   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M11 5H5v14h6M10 12h10m-4-4 4 4-4 4"/></svg>
  </button>
  <button type="button" className="account-profile-trigger" aria-label="Hồ sơ cá nhân" onClick={()=>navigate('Hồ sơ cá nhân')}>
   {avatar?<img src={avatar} alt=""/>:<span className="account-profile-initial" aria-hidden="true">PD</span>}
   <span><strong>Hồ sơ cá nhân</strong><small>{roleLabels[session.role]??session.role}</small></span>
  </button></div></header>
- <article><div className="heading"><div><p className="eyebrow">PHAT DECORS / {page}</p><h1>{page==='Dashboard'?'Tổng quan kinh doanh':page}</h1>
+ <article><div className="heading"><div><p className="eyebrow">PHAT DECORS / {page}</p><h1>{page==='Dashboard'?'Tổng quan kinh doanh':officePage?officeModuleLabel(officeSection):page}</h1>
  {tradeDirection&&<p className="module-description">Quản lý đơn {page.toLocaleLowerCase('vi-VN')} và theo dõi tình trạng ghi nhận.</p>}
  </div><div className="heading-actions">{page==='Hàng hóa'&&session.role==='ADMIN'&&<button type="button" className="module-primary" onClick={()=>{setEditing(null);setDraft({sku:'',name:''})}}>+ Thêm hàng hóa</button>}<span className="status">{roleLabels[session.role]??session.role}</span></div></div>{error&&<p role="alert">{error}</p>}{page==='Dashboard'?<Dashboard token={session.token} role={session.role} navigate={navigate}/>:page==='Hàng hóa'?<div className="panel catalog-panel catalog-layout">{session.role==='ADMIN'&&<>{'sku' in draft&&<CatalogDialog title={editing?'Sửa hàng hóa':'Thêm hàng hóa'} busy={saving} onClose={()=>{setDraft({});setEditing(null);setError('')}}><form onSubmit={saveProduct}>{error&&<p role="alert">{error}</p>}<ProductFields draft={draft} change={(key,value)=>setDraft(v=>({...v,[key]:value}))}/><button disabled={saving}>{saving?'Đang lưu…':'Lưu hàng hóa'}</button> <button type="button" disabled={saving} onClick={()=>{setDraft({});setEditing(null);setError('')}}>Hủy</button></form></CatalogDialog>}</>}<div className="module-toolbar"><button type="button" disabled={busy} onClick={()=>void exportCatalog('csv')}>Xuất CSV danh mục</button><button type="button" disabled={busy} onClick={()=>void exportCatalog('xlsx')}>Xuất Excel danh mục</button>{session.role==='ADMIN'&&<ProductImport token={session.token} onDone={()=>setRefresh(v=>v+1)}/>}</div><div className="module-toolbar"><input className="module-search" aria-label="Tìm hàng hóa" placeholder="Tìm SKU, tên hàng" value={search} onChange={e=>{setSearch(e.target.value);setIndex(1)}}/><div className="catalog-column-picker" aria-label="Cột hiển thị">{availableColumns.map(([k,label])=><button type="button" key={k} aria-pressed={visibleCols.includes(k)} onClick={()=>setVisibleCols(v=>v.includes(k)?v.filter(x=>x!==k):[...v,k])}>{visibleCols.includes(k)?'✓ ':''}{label}</button>)}</div></div><div className="table-scroll catalog-scroll" tabIndex={0} aria-label="Danh sách hàng hóa"><table className="catalog-table product-table workspace-table"><colgroup>{columns.map(([k,,w])=><col key={k} style={{width:100*w/columnWidth+'%'}}/>)}<col style={{width:100*145/columnWidth+'%'}}/></colgroup><thead><tr>{columns.map(([k,label])=><th key={k} title={k==='stockQuantity'?'Tổng tồn theo sổ của tất cả các kho, tính từ phiếu đã ghi sổ':undefined}>{label}</th>)}<th>Thao tác</th></tr></thead><tbody>{data?.items.map(p=><tr key={p.id}>{columns.map(([k,label])=>{const v=(p as unknown as Record<string,unknown>)[k];return <td key={k} data-label={label} className={'catalog-'+(k==='sku'?'code':k)}>{k==='image'?(p.imageUrl&&/^data:image\/(jpeg|png);base64,/.test(p.imageUrl)?<ProductImagePreview src={p.imageUrl} name={p.name} sku={p.sku}/>:'—'):v==null||v===''?'—':k==='stockQuantity'?Number(v).toLocaleString('vi-VN',{maximumFractionDigits:4}):['purchasePrice','salePrice','margin'].includes(k)?Number(v).toLocaleString('vi-VN')+' đ':String(v)}</td>})}<td data-label="Thao tác" className="catalog-actions">{session.role==='ADMIN'?<><select aria-label={'Thao tác hàng hóa '+p.sku} value="" disabled={saving} onChange={e=>{const action=e.currentTarget.value;const cell=e.currentTarget.closest('td');if(action==='edit'){setEditing(p.id);const fields=p as unknown as Record<string,unknown>;setDraft(Object.fromEntries(['sku','name','category','hsCode','origin','unit','minimumStock','purchasePrice','salePrice'].map(k=>[k,String(fields[k]??'')])))}else if(action==='image'){cell?.querySelector<HTMLInputElement>('input[type=file]')?.click()}else if(action==='delete'&&window.confirm('Xóa ảnh sản phẩm?')){void updateImage(p.id,null)}}}><option value="">Thao tác</option><option value="edit">Sửa hàng hóa</option><option value="image">{p.imageUrl?'Thay đổi ảnh':'Thêm ảnh'}</option>{p.imageUrl&&<option value="delete">Xóa ảnh</option>}</select><input hidden style={{display:'none'}} type="file" accept="image/png,image/jpeg" disabled={saving} onChange={e=>{const f=e.target.files?.[0];if(f)void updateImage(p.id,f);e.target.value=''}}/></>:'—'}</td></tr>)}</tbody></table></div><div className="module-pagination"><span>{data?.total??'—'} sản phẩm · Trang {index}{data?' / '+Math.max(1,Math.ceil(data.total/data.size)):''}</span><div><button type="button" disabled={index===1} onClick={()=>setIndex(index-1)}>Trước</button> <button type="button" disabled={!data||index*data.size>=data.total} onClick={()=>setIndex(index+1)}>Sau</button></div></div></div>:page==='Nhà cung cấp'||page==='Khách hàng'?<Partners key={page} token={session.token} role={session.role} kind={page==='Nhà cung cấp'?'supplier':'customer'}/>:tradeDirection?<Orders key={page} token={session.token} role={session.role} direction={tradeDirection}
-  onStock={id=>{setStockOrder({id,direction:tradeDirection});setPage('Nhập xuất kho')}}/>:['Logistics','Thuế NK','Giá vốn'].includes(page)?<Costing key={page} token={session.token} role={session.role} mode={page}/>:['Vận chuyển','Chứng từ'].includes(page)?<Shipping key={page} token={session.token} role={session.role} mode={page}/>:['Nhập xuất kho','Tồn kho'].includes(page)?<Inventory key={page} token={session.token} role={session.role} mode={page} stockOrder={stockOrder}/>:['Phải thu','Phải trả'].includes(page)?<Debts key={page} token={session.token} role={session.role} mode={page}/>:page==='Chi phí vận hành'?<Expenses token={session.token} role={session.role}/>:page==='Quỹ tiền và ngân hàng'?<Cash token={session.token} role={session.role}/>:page==='Khóa kỳ kế toán'?<Periods token={session.token} role={session.role}/>:page==='Lợi nhuận'?<Profit token={session.token} role={session.role}/>:page==='Quản lý văn phòng'?<Office key={attendanceShortcut} initialSection={attendanceShortcut?'attendance':''} token={session.token} role={session.role}/>:page==='Bảng chấm công nhân viên'&&attendanceLink?<EmployeeAttendanceLink token={session.token} {...attendanceLink}/>:page==='Hồ sơ cá nhân'?<OwnProfilePage admin={session.role==='ADMIN'} token={session.token} onSaved={()=>setProfileRev(v=>v+1)}/>:page==='Giấy tờ công ty'?<CompanyLinks key={session.token} token={session.token} admin={session.role==='ADMIN'}/>:<System key={page} token={session.token} role={session.role} mode={page} onCompanySaved={()=>setBrandRev(v=>v+1)}/>}
+  onStock={id=>{setStockOrder({id,direction:tradeDirection});setPage('Nhập xuất kho')}}/>:['Logistics','Thuế NK','Giá vốn'].includes(page)?<Costing key={page} token={session.token} role={session.role} mode={page}/>:['Vận chuyển','Chứng từ'].includes(page)?<Shipping key={page} token={session.token} role={session.role} mode={page}/>:['Nhập xuất kho','Tồn kho'].includes(page)?<Inventory key={page} token={session.token} role={session.role} mode={page} stockOrder={stockOrder}/>:['Phải thu','Phải trả'].includes(page)?<Debts key={page} token={session.token} role={session.role} mode={page}/>:page==='Chi phí vận hành'?<Expenses token={session.token} role={session.role}/>:page==='Quỹ tiền và ngân hàng'?<Cash token={session.token} role={session.role}/>:page==='Khóa kỳ kế toán'?<Periods token={session.token} role={session.role}/>:page==='Lợi nhuận'?<Profit token={session.token} role={session.role}/>:page==='Quản lý văn phòng'?<Office section={officeSection} onNavigate={openOffice} token={session.token} role={session.role}/>:page==='Bảng chấm công nhân viên'&&attendanceLink?<EmployeeAttendanceLink token={session.token} {...attendanceLink}/>:page==='Hồ sơ cá nhân'?<OwnProfilePage admin={session.role==='ADMIN'} token={session.token} onSaved={()=>setProfileRev(v=>v+1)}/>:page==='Giấy tờ công ty'?<CompanyLinks key={session.token} token={session.token} admin={session.role==='ADMIN'}/>:<System key={page} token={session.token} role={session.role} mode={page} onCompanySaved={()=>setBrandRev(v=>v+1)}/>}
  </article></main>
  <nav className="bottom-navigation" aria-label="Điều hướng điện thoại và máy tính bảng">
   <button type="button" aria-current={page==='Dashboard'?'page':undefined} onClick={()=>navigate('Dashboard')}>
@@ -138,7 +151,7 @@ export default function Home(){
   <button type="button" className="bottom-camera" aria-label="Mở chấm công" onClick={goToAttendance}>
    <span className="camera-icon" aria-hidden="true"><span/></span>Chấm công
   </button>
-  <button type="button" aria-current={page==='Quản lý văn phòng'&&!attendanceShortcut?'page':undefined} onClick={()=>navigate('Quản lý văn phòng')}>
+  <button type="button" aria-current={page==='Quản lý văn phòng'&&!officeSection?'page':undefined} onClick={()=>navigate('Quản lý văn phòng')}>
    <span aria-hidden="true">▤</span>Văn phòng
   </button>
   <button type="button" aria-current={page==='Hồ sơ cá nhân'?'page':undefined} onClick={()=>navigate('Hồ sơ cá nhân')}>

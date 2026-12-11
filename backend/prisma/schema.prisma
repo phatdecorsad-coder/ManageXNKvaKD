@@ -342,6 +342,8 @@ model OfficeScheduleClosure {
  department OfficeDepartment @relation(fields:[departmentId],references:[id])
  day String
  closed Boolean @default(true)
+ changedById String?
+ changedAt DateTime?
  @@id([departmentId,day])
 }
 

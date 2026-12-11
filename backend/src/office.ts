@@ -89,11 +89,16 @@ export class OfficeService{
  if(!d||!d.active||(u.role!=='ADMIN'&&(!own?.approved||(write&&!own.manager))))throw new ForbiddenException();return own;
  }
  async locations(token:string,departmentId:string){const u=await this.actor(token);await this.scope(this.db,u,departmentId);return this.db.officeLocation.findMany({where:{departmentId},orderBy:{code:'asc'}})}
- async saveLocation(token:string,b:Record<string,unknown>){const u=await this.actor(token),departmentId=field(b.departmentId),code=field(b.code,40),name=field(b.name),address=field(b.address,500);if(typeof b.active!=='boolean')throw new BadRequestException();const active=b.active;let mapsUrl:string|null=null;if(b.mapsUrl){try{const url=new URL(field(b.mapsUrl,1000));if(url.protocol!=='https:'||!['maps.google.com','www.google.com','maps.app.goo.gl'].includes(url.hostname))throw Error();mapsUrl=url.href}catch{throw new BadRequestException('Google Maps URL không hợp lệ')}}const supplied=['latitude','longitude','radiusMeters'].some(key=>Object.hasOwn(b,key));const config={latitude:null as number|null,longitude:null as number|null,radiusMeters:null as number|null};if(supplied&&[b.latitude,b.longitude,b.radiusMeters].some(v=>v!==''&&v!=null)){const values=[b.latitude,b.longitude,b.radiusMeters].map(v=>typeof v==='number'||(typeof v==='string'&&v.trim())?Number(v):NaN);const [latitude,longitude,radiusMeters]=values;if(!values.every(Number.isFinite)||Math.abs(latitude)>90||Math.abs(longitude)>180||!Number.isInteger(radiusMeters)||radiusMeters<10||radiusMeters>5000)throw new BadRequestException('Nhập tọa độ hợp lệ và bán kính từ 10 đến 5.000 mét.');Object.assign(config,{latitude,longitude,radiusMeters})}if(u.role!=='ADMIN')throw new ForbiddenException();return this.db.$transaction(async tx=>{await this.scope(tx,u,departmentId,true);const loc=await tx.officeLocation.upsert({where:{departmentId_code:{departmentId,code}},create:{departmentId,code,name,address,mapsUrl,active,...config},update:{name,address,mapsUrl,active,...(supplied?config:{})}});await tx.audit.create({data:{userId:u.id,action:'SAVE',entity:'OfficeLocation',entityId:loc.id}});return loc})}
- async shifts(token:string,departmentId:string,from:string,to:string){const u=await this.actor(token),own=await this.scope(this.db,u,departmentId);const start=new Date(from),end=new Date(to);if(!Number.isFinite(+start)||!Number.isFinite(+end)||end<=start||+end-+start>32*86400000)throw new BadRequestException('Khoảng lịch tối đa 32 ngày');return this.db.officeShift.findMany({where:{membership:{departmentId,...(u.role==='ADMIN'?{}:{userId:u.id})},startsAt:{lt:end},endsAt:{gt:start}},include:{location:true,membership:{select:{employeeCode:true,employeeName:true}}},orderBy:{startsAt:'asc'}})}
- async registerShift(token:string,b:Record<string,unknown>){const u=await this.actor(token),membershipId=field(b.membershipId),locationId=field(b.locationId),startsAt=new Date(field(b.startsAt)),endsAt=new Date(field(b.endsAt));if(!Number.isFinite(+startsAt)||!Number.isFinite(+endsAt)||endsAt<=startsAt||+endsAt-+startsAt>24*3600000)throw new BadRequestException('Ca phải dài hơn 0 và tối đa 24 giờ');return this.db.$transaction(async tx=>{const m=await tx.officeMembership.findUnique({where:{id:membershipId},include:{user:true}});if(!m?.approved||!m.user.active)throw new ForbiddenException();const own=await this.scope(tx,u,m.departmentId);if(u.role!=='ADMIN'&&m.userId!==u.id)throw new ForbiddenException();const loc=await tx.officeLocation.findUnique({where:{id:locationId}});if(!loc?.active||loc.departmentId!==m.departmentId)throw new BadRequestException('Địa điểm không hợp lệ');await fence(tx);
- const editId=b.editId?field(b.editId):null; if(editId){const old=await tx.officeShift.findUnique({where:{id:editId}});if(!old||old.membershipId!==membershipId)throw new ForbiddenException();if(await tx.officeAttendance.findFirst({where:{shiftId:editId}}))throw new BadRequestException('Ca đã có chấm công');await this.payrollGuard(tx,m.departmentId,old.startsAt,old.endsAt);await this.payrollGuard(tx,m.departmentId,startsAt,endsAt);if(u.role!=='ADMIN'&&(old.startsAt<=new Date()||(await tx.officeScheduleClosure.findUnique({where:{departmentId_day:{departmentId:m.departmentId,day:dayKey(old.startsAt)}}}))?.closed))throw new ForbiddenException('Ca đã bắt đầu hoặc lịch đã chốt');}
- if(startsAt<=new Date())throw new BadRequestException('Ca đã bắt đầu');
+ async saveLocation(token:string,b:Record<string,unknown>){const u=await this.actor(token),departmentId=field(b.departmentId),code=field(b.code,40),name=field(b.name),address=field(b.address,500);if(typeof b.active!=='boolean')throw new BadRequestException();const active=b.active;let mapsUrl:string|null=null;if(b.mapsUrl){try{const url=new URL(field(b.mapsUrl,1000));if(url.protocol!=='https:'||!['maps.google.com','www.google.com','maps.app.goo.gl'].includes(url.hostname))throw Error();mapsUrl=url.href}catch{throw new BadRequestException('Google Maps URL không hợp lệ')}}const supplied=['latitude','longitude','radiusMeters'].some(key=>Object.hasOwn(b,key));const config={latitude:null as number|null,longitude:null as number|null,radiusMeters:null as number|null};if(supplied&&[b.latitude,b.longitude,b.radiusMeters].some(v=>v!==''&&v!=null)){const values=[b.latitude,b.longitude,b.radiusMeters].map(v=>typeof v==='number'||(typeof v==='string'&&v.trim())?Number(v):NaN);const [latitude,longitude,radiusMeters]=values;if(!values.every(Number.isFinite)||Math.abs(latitude)>90||Math.abs(longitude)>180||!Number.isInteger(radiusMeters)||radiusMeters<10||radiusMeters>5000)throw new BadRequestException('Nhập tọa độ hợp lệ và bán kính từ 10 đến 5.000 mét.');Object.assign(config,{latitude,longitude,radiusMeters})}return this.db.$transaction(async tx=>{await this.scope(tx,u,departmentId,true);const loc=await tx.officeLocation.upsert({where:{departmentId_code:{departmentId,code}},create:{departmentId,code,name,address,mapsUrl,active,...config},update:{name,address,mapsUrl,active,...(supplied?config:{})}});await tx.audit.create({data:{userId:u.id,action:'SAVE',entity:'OfficeLocation',entityId:loc.id}});return loc})}
+ async shifts(token:string,departmentId:string,from:string,to:string){const u=await this.actor(token),own=await this.scope(this.db,u,departmentId);const start=new Date(from),end=new Date(to);if(!Number.isFinite(+start)||!Number.isFinite(+end)||end<=start||+end-+start>32*86400000)throw new BadRequestException('Khoảng lịch tối đa 32 ngày');return this.db.officeShift.findMany({where:{membership:{departmentId,...(u.role==='ADMIN'||own?.manager?{}:{userId:u.id})},startsAt:{lt:end},endsAt:{gt:start}},include:{location:true,membership:{select:{employeeCode:true,employeeName:true}}},orderBy:{startsAt:'asc'}})}
+ async registerShift(token:string,b:Record<string,unknown>){const u=await this.actor(token),membershipId=field(b.membershipId),locationId=field(b.locationId),startsAt=new Date(field(b.startsAt)),endsAt=new Date(field(b.endsAt));if(!Number.isFinite(+startsAt)||!Number.isFinite(+endsAt)||endsAt<=startsAt||+endsAt-+startsAt>24*3600000)throw new BadRequestException('Ca phải dài hơn 0 và tối đa 24 giờ');return this.db.$transaction(async tx=>{const m=await tx.officeMembership.findUnique({where:{id:membershipId},include:{user:true}});if(!m?.approved||!m.user.active)throw new ForbiddenException();const own=await this.scope(tx,u,m.departmentId);if(u.role!=='ADMIN'&&!own?.manager&&m.userId!==u.id)throw new ForbiddenException();const loc=await tx.officeLocation.findUnique({where:{id:locationId}});if(!loc?.active||loc.departmentId!==m.departmentId)throw new BadRequestException('Địa điểm không hợp lệ');await fence(tx);
+ const editId=b.editId?field(b.editId):null;
+ const breakMinutes=b.breakMinutes??0;if(typeof breakMinutes!=='number'||!Number.isSafeInteger(breakMinutes)||breakMinutes<0||breakMinutes>(+endsAt-+startsAt)/60000)throw new BadRequestException('Thời gian nghỉ không hợp lệ');
+ const note=b.note===undefined||b.note===''?'':field(b.note,1000);
+ const replay=await tx.officeShift.findFirst({where:{...(editId?{id:editId}:{}),membershipId,locationId,startsAt,endsAt,breakMinutes,note}});
+ if(replay)return replay;
+ if(editId){const old=await tx.officeShift.findUnique({where:{id:editId}});if(!old||old.membershipId!==membershipId)throw new ForbiddenException();if(await tx.officeAttendance.findFirst({where:{shiftId:editId}}))throw new BadRequestException('Ca đã có chấm công');await this.payrollGuard(tx,m.departmentId,old.startsAt,old.endsAt);await this.payrollGuard(tx,m.departmentId,startsAt,endsAt);if(u.role!=='ADMIN'&&((!own?.manager&&old.startsAt<=new Date())||(await tx.officeScheduleClosure.findUnique({where:{departmentId_day:{departmentId:m.departmentId,day:dayKey(old.startsAt)}}}))?.closed))throw new ForbiddenException('Ca đã bắt đầu hoặc lịch đã chốt');}
+ if(startsAt<=new Date()&&!(editId&&(u.role==='ADMIN'||own?.manager)))throw new BadRequestException('Ca đã bắt đầu');
  const day=dayKey(startsAt),{start,end}=bounds(day);
  const closure=await tx.officeScheduleClosure.findUnique({where:{departmentId_day:{departmentId:m.departmentId,day}}});
  if(closure?.closed&&u.role!=='ADMIN')throw new ForbiddenException('Lịch đã chốt');
@@ -101,14 +106,79 @@ export class OfficeService{
  if(!quota||quota.capacity===0)throw new BadRequestException('Địa điểm chưa mở đăng ký');
  const occupied=await tx.officeShift.findMany({where:{locationId,startsAt:{gte:start,lt:end},...(editId?{id:{not:editId}}:{})},select:{membershipId:true},distinct:['membershipId']});
  if(!occupied.some(x=>x.membershipId===membershipId)&&occupied.length>=quota.capacity)throw new BadRequestException('Đã hết quota');
- const breakMinutes=b.breakMinutes??0;if(typeof breakMinutes!=='number'||!Number.isSafeInteger(breakMinutes)||breakMinutes<0||breakMinutes>(+endsAt-+startsAt)/60000)throw new BadRequestException('Thời gian nghỉ không hợp lệ');
- const note=b.note===undefined||b.note===''?'':field(b.note,1000);
- const overlap=await tx.officeShift.findFirst({where:{...(editId?{id:{not:editId}}:{}),membership:{userId:m.userId},startsAt:{lt:endsAt},endsAt:{gt:startsAt}}});if(overlap)throw new BadRequestException('Ca làm bị chồng lấn');const data={membershipId,locationId,startsAt,endsAt,breakMinutes,note};const shift=editId?await tx.officeShift.update({where:{id:editId},data}):await tx.officeShift.create({data});await tx.audit.create({data:{userId:u.id,action:editId?'EDIT':'CREATE',entity:'OfficeShift',entityId:shift.id}});return shift},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
+
+ const overlap=await tx.officeShift.findFirst({where:{...(editId?{id:{not:editId}}:{}),membership:{userId:m.userId},startsAt:{lt:endsAt},endsAt:{gt:startsAt}}});if(overlap)throw new BadRequestException('Ca làm bị chồng lấn');const data={membershipId,locationId,startsAt,endsAt,breakMinutes,note};const shift=editId?await tx.officeShift.update({where:{id:editId},data}):await tx.officeShift.create({data});await tx.audit.create({data:{userId:u.id,action:editId?'EDIT':'CREATE',entity:'OfficeShift',entityId:shift.id}});if(m.userId!==u.id)await tx.officeNotification.create({data:{userId:m.userId,kind:'SCHEDULE_CHANGE',title:editId?'Ca làm của bạn đã được cập nhật':'Bạn có ca làm mới',entityId:shift.id}});return shift},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
 
  async quota(token:string,locationId:string,dayInput:string){const u=await this.actor(token),day=validDay(dayInput);const loc=await this.db.officeLocation.findUnique({where:{id:locationId}});if(!loc)throw new ForbiddenException();await this.scope(this.db,u,loc.departmentId);const {start,end}=bounds(day);const [q,rows,closure]=await this.db.$transaction([this.db.officeQuota.findUnique({where:{locationId_day:{locationId,day}}}),this.db.officeShift.findMany({where:{locationId,startsAt:{gte:start,lt:end}},select:{membershipId:true},distinct:['membershipId']}),this.db.officeScheduleClosure.findUnique({where:{departmentId_day:{departmentId:loc.departmentId,day}}})],{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});return {day,capacity:q?.capacity??null,registered:rows.length,remaining:Math.max(0,(q?.capacity??0)-rows.length),closed:closure?.closed??false}}
- async saveQuota(token:string,b:Record<string,unknown>){const u=await this.actor(token),locationId=field(b.locationId),day=validDay(b.day),capacity=b.capacity;if(typeof capacity!=='number'||!Number.isSafeInteger(capacity)||capacity<0||capacity>100000)throw new BadRequestException('Quota không hợp lệ');if(u.role!=='ADMIN')throw new ForbiddenException();return this.db.$transaction(async tx=>{await fence(tx);const loc=await tx.officeLocation.findUnique({where:{id:locationId}});if(!loc)throw new ForbiddenException();await this.scope(tx,u,loc.departmentId,true);const closure=await tx.officeScheduleClosure.findUnique({where:{departmentId_day:{departmentId:loc.departmentId,day}}});if(closure?.closed&&u.role!=='ADMIN')throw new ForbiddenException('Lịch đã chốt');const q=await tx.officeQuota.upsert({where:{locationId_day:{locationId,day}},create:{locationId,day,capacity},update:{capacity}});await tx.audit.create({data:{userId:u.id,action:'SAVE',entity:'OfficeQuota',entityId:locationId+':'+day}});return q},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
- async closeSchedule(token:string,b:Record<string,unknown>){const u=await this.actor(token),departmentId=field(b.departmentId),day=validDay(b.day),closed=b.closed;if(typeof closed!=='boolean')throw new BadRequestException();if(!closed&&u.role!=='ADMIN')throw new ForbiddenException();if(u.role!=='ADMIN')throw new ForbiddenException();return this.db.$transaction(async tx=>{await fence(tx);await this.scope(tx,u,departmentId,true);const row=await tx.officeScheduleClosure.upsert({where:{departmentId_day:{departmentId,day}},create:{departmentId,day,closed},update:{closed}});await tx.audit.create({data:{userId:u.id,action:closed?'CLOSE':'REOPEN',entity:'OfficeSchedule',entityId:departmentId+':'+day}});return row},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
- async cancelShift(token:string,id:string){const u=await this.actor(token);return this.db.$transaction(async tx=>{await fence(tx);const shift=await tx.officeShift.findUnique({where:{id},include:{membership:true}});if(!shift)throw new BadRequestException('Không tìm thấy ca');const own=await this.scope(tx,u,shift.membership.departmentId);await this.payrollGuard(tx,shift.membership.departmentId,shift.startsAt,shift.endsAt);if(await tx.officeAttendance.findFirst({where:{shiftId:id}}))throw new BadRequestException('Ca đã có chấm công, không thể xóa');const privileged=u.role==='ADMIN';if(!privileged){if(shift.membership.userId!==u.id||shift.startsAt<=new Date())throw new ForbiddenException();const closure=await tx.officeScheduleClosure.findUnique({where:{departmentId_day:{departmentId:shift.membership.departmentId,day:dayKey(shift.startsAt)}}});if(closure?.closed)throw new ForbiddenException('Lịch đã chốt')}await tx.audit.create({data:{userId:u.id,action:'CANCEL',entity:'OfficeShift',entityId:id}});await tx.officeShift.delete({where:{id}});return {ok:true}},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
+ async quotaRange(token:string,locationId:string,fromValue:string,toValue:string){
+  const user=await this.actor(token),from=validDay(fromValue),to=validDay(toValue);
+  const start=bounds(from).start,end=bounds(to).end;
+  const length=(+end-+start)/86400000;
+  if(length<1||length>32)throw new BadRequestException('Khoảng lịch tối đa 32 ngày');
+  return this.db.$transaction(async tx=>{
+   const location=await tx.officeLocation.findUnique({where:{id:locationId}});
+   if(!location)throw new ForbiddenException();
+   await this.scope(tx,user,location.departmentId);
+   const days={gte:from,lte:to};
+   const [quotas,closures,shifts]=await Promise.all([
+    tx.officeQuota.findMany({where:{locationId,day:days}}),
+    tx.officeScheduleClosure.findMany({where:{departmentId:location.departmentId,day:days}}),
+    tx.officeShift.findMany({where:{locationId,startsAt:{gte:start,lt:end}},select:{membershipId:true,startsAt:true}}),
+   ]);
+   const registered=new Map<string,Set<string>>();
+   for(const shift of shifts){
+    const day=dayKey(shift.startsAt);
+    const people=registered.get(day)??new Set<string>();
+    people.add(shift.membershipId);registered.set(day,people);
+   }
+   return Array.from({length},(_,index)=>{
+    const day=dayKey(new Date(+start+index*86400000));
+    const capacity=quotas.find(q=>q.day===day)?.capacity??null;
+    const count=registered.get(day)?.size??0;
+    return {day,capacity,registered:count,remaining:Math.max(0,(capacity??0)-count),closed:closures.find(c=>c.day===day)?.closed??false};
+   });
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ }
+ async saveQuota(token:string,b:Record<string,unknown>){
+  const user=await this.actor(token),locationId=field(b.locationId),capacity=b.capacity;
+  if(typeof capacity!=='number'||!Number.isSafeInteger(capacity)||capacity<0||capacity>100000)throw new BadRequestException('Hạn mức không hợp lệ');
+  const days=Array.isArray(b.days)?[...new Set(b.days.map(validDay))]:[validDay(b.day)];
+  if(!days.length||days.length>31)throw new BadRequestException('Chọn từ 1 đến 31 ngày');
+  return this.db.$transaction(async tx=>{
+   await fence(tx);
+   const location=await tx.officeLocation.findUnique({where:{id:locationId}});
+   if(!location)throw new ForbiddenException();
+   await this.scope(tx,user,location.departmentId,true);
+   const rows=[];
+   for(const day of days){
+    const closure=await tx.officeScheduleClosure.findUnique({where:{departmentId_day:{departmentId:location.departmentId,day}}});
+    if(closure?.closed&&user.role!=='ADMIN')throw new ForbiddenException('Lịch ngày '+day+' đã chốt');
+    const {start,end}=bounds(day);
+    const registrations=await tx.officeShift.findMany({where:{locationId,startsAt:{gte:start,lt:end}},select:{membershipId:true},distinct:['membershipId']});
+    if(registrations.length>capacity)throw new BadRequestException('Ngày '+day+' đã có '+registrations.length+' người đăng ký');
+    rows.push(await tx.officeQuota.upsert({where:{locationId_day:{locationId,day}},create:{locationId,day,capacity},update:{capacity}}));
+    await tx.audit.create({data:{userId:user.id,action:'SAVE',entity:'OfficeQuota',entityId:locationId+':'+day}});
+   }
+   return Array.isArray(b.days)?rows:rows[0];
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
+ async closeSchedule(token:string,b:Record<string,unknown>){const u=await this.actor(token),departmentId=field(b.departmentId),day=validDay(b.day),closed=b.closed;if(typeof closed!=='boolean')throw new BadRequestException();if(!closed&&u.role!=='ADMIN')throw new ForbiddenException();return this.db.$transaction(async tx=>{await fence(tx);await this.scope(tx,u,departmentId,true);const date=new Date(day);
+ const monday=+date-((date.getUTCDay()+6)%7)*86400000;
+ const days=b.week===true?Array.from({length:7},(_,i)=>new Date(monday+i*86400000).toISOString().slice(0,10)):[day];
+ const rows=[],changedAt=new Date();
+ for(const d of days)rows.push(await tx.officeScheduleClosure.upsert({where:{departmentId_day:{departmentId,day:d}},create:{departmentId,day:d,closed,changedById:u.id,changedAt},update:{closed,changedById:u.id,changedAt}}));
+ await tx.audit.create({data:{userId:u.id,action:closed?'CLOSE':'REOPEN',entity:'OfficeSchedule',entityId:departmentId+':'+days[0]}});
+ return b.week===true?rows:rows[0]},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
+ async scheduleHistory(token:string,departmentId:string){
+  const user=await this.actor(token);
+  await this.scope(this.db,user,departmentId,true);
+  return this.db.audit.findMany({
+   where:{entity:'OfficeSchedule',entityId:{startsWith:departmentId+':'}},
+   select:{id:true,action:true,entityId:true,createdAt:true,user:{select:{email:true}}},
+   orderBy:{createdAt:'desc'},take:100,
+  });
+ }
+ async cancelShift(token:string,id:string){const u=await this.actor(token);return this.db.$transaction(async tx=>{await fence(tx);const shift=await tx.officeShift.findUnique({where:{id},include:{membership:true}});if(!shift)throw new BadRequestException('Không tìm thấy ca');const own=await this.scope(tx,u,shift.membership.departmentId);await this.payrollGuard(tx,shift.membership.departmentId,shift.startsAt,shift.endsAt);if(await tx.officeAttendance.findFirst({where:{shiftId:id}}))throw new BadRequestException('Ca đã có chấm công, không thể xóa');const privileged=u.role==='ADMIN'||!!own?.manager;if(!privileged){if(shift.membership.userId!==u.id||shift.startsAt<=new Date())throw new ForbiddenException();const closure=await tx.officeScheduleClosure.findUnique({where:{departmentId_day:{departmentId:shift.membership.departmentId,day:dayKey(shift.startsAt)}}});if(closure?.closed)throw new ForbiddenException('Lịch đã chốt')}await tx.audit.create({data:{userId:u.id,action:'CANCEL',entity:'OfficeShift',entityId:id}});await tx.officeShift.delete({where:{id}});if(shift.membership.userId!==u.id)await tx.officeNotification.create({data:{userId:shift.membership.userId,kind:'SCHEDULE_CHANGE',title:'Ca làm của bạn đã bị hủy',entityId:id}});return {ok:true}},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
 
  private gps(b:Record<string,unknown>){
  const {latitude,longitude,accuracy}=b;

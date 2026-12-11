@@ -8,7 +8,7 @@ import styles from './office-module-picker.module.css';
 type Module={id:string;label:string;show:boolean};
 const icons:Record<string,string>={people:'◎',schedule:'▦',attendance:'◷',payroll:'₫',bank:'▤',tasks:'✓',plans:'◇',documents:'▧',maintenance:'⚙'};
 
-export default function OfficeModulePicker({token,admin,modules,selected,onSelect}:{token:string;admin:boolean;modules:Module[];selected:string;onSelect:(id:string)=>void}){
+export default function OfficeModulePicker({token,admin,modules,href,onSelect}:{token:string;admin:boolean;modules:Module[];href:(id:string)=>string;onSelect:(id:string)=>void}){
  const [images,setImages]=useState<Record<string,string>>({});
  const [editing,setEditing]=useState<Module|null>(null),[draft,setDraft]=useState('');
  const [busy,setBusy]=useState(false),[uploading,setUploading]=useState(false),[error,setError]=useState('');
@@ -29,10 +29,10 @@ export default function OfficeModulePicker({token,admin,modules,selected,onSelec
  return <>
   <nav aria-label="Chức năng văn phòng" className={styles.grid}>
    {modules.filter(module=>module.show).map(module=><div className={styles.card} key={module.id}>
-    <button type="button" className={styles.tile} aria-pressed={selected===module.id} onClick={()=>onSelect(module.id)}>
+    <a className={styles.tile} href={href(module.id)} onClick={event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();onSelect(module.id)}}>
      <span className={styles.art} aria-hidden="true">{images[module.id]?<img src={images[module.id]} alt=""/>:icons[module.id]}</span>
      <span>{module.label}</span>
-    </button>
+    </a>
     {admin&&<button type="button" aria-label={'Đổi ảnh '+module.label} onClick={()=>{setEditing(module);setDraft(images[module.id]??'');setError('');}}>Đổi ảnh</button>}
    </div>)}
   </nav>

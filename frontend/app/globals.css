@@ -156,3 +156,15 @@ header .account-profile-trigger {
  .action-feedback-region{bottom:calc(78px + env(safe-area-inset-bottom,0px))}
 }
 @media print{.action-feedback-region,.bottom-navigation{display:none!important}}
+.office-subpage {
+ display: grid;
+ min-width: 0;
+ gap: 14px;
+}
+.office-subpage > nav a {
+ display: inline-flex;
+ padding: 8px 0;
+ color: inherit;
+ text-underline-offset: 4px;
+}
+.office-subpage .office-mobile { min-width: 0; }
