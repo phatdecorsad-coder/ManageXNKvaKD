@@ -3,7 +3,7 @@
 import type {Cell,Worksheet} from 'exceljs';
 import {save} from './export-data';
 import {applyPrintStyle,printFont,printWhenReady} from './print-style';
-import type {OrderFinancials} from './order-financials';
+import {formatOrderMoney,type OrderFinancials} from './order-financials';
 
 export type QuoteLine = {id:string;description:string;manufacturer:string};
 type QuoteDefaults = {
@@ -264,10 +264,10 @@ export async function printQuotation(data:QuoteData,fields:QuoteFields){
    ['Tổng trước VAT',data.totals.preTaxTotal],['Tiền VAT ('+data.orderTaxRate+'%)',data.totals.orderTaxAmount],['Tổng thanh toán',data.totals.payableTotal],
   ]){
    const tr=totals.insertRow();
-   element('th',tr,label);element('td',tr,decimals.format(Number(amount))+' đ');
+   element('th',tr,label);element('td',tr,formatOrderMoney(amount));
   }
   if(fields.serviceLife)element('p',doc.body,fields.serviceLife);
-  if(data.otherCharges.length)element('p',doc.body,'Khoản cộng: '+data.otherCharges.map(charge=>charge.name+' '+decimals.format(Number(charge.amountVnd))+' đ'+(charge.note?' ('+charge.note+')':'')).join(' · '));
+  if(data.otherCharges.length)element('p',doc.body,'Khoản cộng: '+data.otherCharges.map(charge=>charge.name+' '+formatOrderMoney(charge.amountVnd)+(charge.note?' ('+charge.note+')':'')).join(' · '));
   if(data.orderTaxNote)element('p',doc.body,'Ghi chú thuế: '+data.orderTaxNote);
   for(const [label,value] of [['Ghi chú',fields.notes],['Thông tin doanh nghiệp',fields.about],['Điều khoản và thanh toán',fields.terms]]){
    if(value){element('h2',doc.body,label);element('p',doc.body,value);}
