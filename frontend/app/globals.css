@@ -156,3 +156,9 @@ header .account-profile-trigger {
  .action-feedback-region{bottom:calc(78px + env(safe-area-inset-bottom,0px))}
 }
 @media print{.action-feedback-region,.bottom-navigation{display:none!important}}
+
+.shell:has(.attendance-module) .action-feedback-region,
+body:has(.attendance-module) .action-feedback-region {
+ inset: max(12px, env(safe-area-inset-top)) auto auto 50%;
+ transform: translateX(-50%);
+}

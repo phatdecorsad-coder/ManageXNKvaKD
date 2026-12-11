@@ -141,35 +141,171 @@ export class OfficeService{
    orderBy:{startsAt:'asc'},
   });
  }
+ private attendanceRequestKey(userId:string,kind:string,value:unknown){
+  if(value===undefined)return null;
+  if(typeof value!=='string'||!/^[0-9a-f-]{36}$/i.test(value))throw new BadRequestException('Mã yêu cầu không hợp lệ.');
+  return 'office-attendance-request:'+userId+':'+kind+':'+value;
+ }
+ private validateGpsTime(value:unknown,now:Date,required:boolean){
+  if(value===undefined&&!required)return;
+  if(typeof value!=='number'||!Number.isFinite(value)||value<+now-120000||value>+now+30000)
+   throw new BadRequestException('Vị trí không còn mới. Hãy lấy lại GPS trong vòng 2 phút.');
+ }
+ private async plannedCheckout(tx:Prisma.TransactionClient,id:string,scheduled?:Date){
+  const saved=await tx.setting.findUnique({where:{key:'office-planned-end:'+id}});
+  return typeof saved?.value==='string'?new Date(saved.value):scheduled??null;
+ }
  async attendanceCheck(token:string,b:Record<string,unknown>){
   const user=await this.actor(token),membershipId=field(b.membershipId),gps=this.gps(b);
   return this.db.$transaction(async tx=>{
    const member=await tx.officeMembership.findUnique({where:{id:membershipId}});
    if(!member?.approved||member.userId!==user.id)throw new ForbiddenException();
    await this.scope(tx,user,member.departmentId);
-   const now=new Date(),open=await tx.officeAttendance.findFirst({where:{membership:{userId:user.id},actualOut:null},include:{shift:{include:{location:true}}}});
+   const now=new Date();
+   this.validateGpsTime(b.gpsAt,now,false);
+   const open=await tx.officeAttendance.findFirst({where:{membership:{userId:user.id},actualOut:null},include:{shift:{include:{location:true}}}});
    if(open){
     if(open.membershipId!==membershipId)throw new BadRequestException('Hãy chấm công ra tại phòng ban đang có ca mở.');
     try{attendanceMinutes(open.actualIn,now,open.breakMinutes)}catch{throw new BadRequestException('Chưa đủ thời gian làm việc hoặc nghỉ để chấm công ra.')}
-    return {attendanceId:open.id,locationVerified:this.checkLocation(gps,open.shift?.location),
-     time:open.shift&&now<open.shift.endsAt?'EARLY_OUT':'OUT',needsReason:false};
+    const planned=await this.plannedCheckout(tx,open.id,open.shift?.endsAt);
+    const late=!!planned&&requiresApproval(now,planned);
+    return {attendanceId:open.id,locationVerified:this.checkLocation(gps,open.shift?.location),serverTime:now,
+     time:late?'LATE_OUT':planned&&now<planned?'EARLY_OUT':'OUT',needsReason:late};
    }
    const shift=await this.checkInShift(tx,membershipId,b.shiftId?field(b.shiftId):null,now);
-   return {attendanceId:null,locationVerified:this.checkLocation(gps,shift?.location),
+   return {attendanceId:null,serverTime:now,locationVerified:this.checkLocation(gps,shift?.location),
     time:!shift?'UNSCHEDULED':requiresApproval(now,shift.startsAt)?'LATE':now<shift.startsAt?'EARLY':'ON_TIME',
     needsReason:!shift||requiresApproval(now,shift.startsAt)};
   });
  }
  private evidence(b:Record<string,unknown>,kind:string,now:Date){
  const {latitude,longitude,accuracy}=this.gps(b);
- const photo=field(b.photo,2800000),match=/^data:image\/(jpeg|png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(photo);
- if(!match)throw new BadRequestException('Cần ảnh JPEG hoặc PNG');
- const data=Buffer.from(match[2],'base64');if(data.length>2*1024*1024||data.length<8||(match[1]==='jpeg'?!data.subarray(0,3).equals(Buffer.from([255,216,255])):!data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))))throw new BadRequestException('Ảnh không hợp lệ');
+ const photo=field(b.photo,2800000),match=/^data:image\/(jpeg|png|webp|gif|heic|heif);base64,([A-Za-z0-9+/]+={0,2})$/.exec(photo);
+ if(!match)throw new BadRequestException('Chọn ảnh JPEG, PNG, WebP, GIF hoặc HEIC/HEIF.');
+ const format=match[1],data=Buffer.from(match[2],'base64');
+ const head=data.toString('ascii',0,12);
+ const valid=format==='jpeg'?data.subarray(0,3).equals(Buffer.from([255,216,255])):
+  format==='png'?data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):
+  format==='gif'?/^GIF8[79]a/.test(head):format==='webp'?/^RIFF....WEBP/s.test(head):
+  /^ftyp(?:heic|heix|hevc|hevx|mif1|msf1)/.test(head.slice(4));
+ if(data.length>2*1024*1024||data.length<12||!valid)throw new BadRequestException('Ảnh không hợp lệ hoặc vượt 2 MiB.');
  const expiresAt=new Date(now);expiresAt.setUTCMonth(expiresAt.getUTCMonth()+2);
- return {kind,capturedAt:now,latitude,longitude,accuracy,mime:'image/'+match[1],data,expiresAt};
+ const observed=(value:unknown)=>typeof value==='number'&&Number.isFinite(value)&&value>0&&value<=+now+30000?new Date(value):null;
+ return {kind,capturedAt:now,gpsObservedAt:observed(b.gpsAt),clientCapturedAt:observed(b.photoAt),latitude,longitude,accuracy,mime:'image/'+match[1],data,expiresAt};
  }
- async checkIn(token:string,b:Record<string,unknown>){const u=await this.actor(token),membershipId=field(b.membershipId),shiftId=b.shiftId?field(b.shiftId):null;return this.db.$transaction(async tx=>{await fence(tx);const now=new Date(),m=await tx.officeMembership.findUnique({where:{id:membershipId}});if(!m?.approved||m.userId!==u.id)throw new ForbiddenException();await this.scope(tx,u,m.departmentId);if(await tx.officeAttendance.findFirst({where:{membership:{userId:u.id},actualOut:null}}))throw new BadRequestException('Đang có ca chưa check-out');const shift=await this.checkInShift(tx,membershipId,shiftId,now);this.checkLocation(this.gps(b),shift?.location);const pending=!shift||requiresApproval(now,shift.startsAt);const reason=pending?field(b.reason,1000):'';const evidence=this.evidence(b,'IN',now);const breakMinutes=shift?.breakMinutes??b.breakMinutes??0;if(typeof breakMinutes!=='number'||!Number.isSafeInteger(breakMinutes)||breakMinutes<0||breakMinutes>1440)throw new BadRequestException('Thời gian nghỉ không hợp lệ');const plannedEnd=shift?.endsAt??(typeof b.plannedEnd==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(b.plannedEnd)?new Date(dayKey(now)+'T'+b.plannedEnd+':00+07:00'):null);if(!shift&&plannedEnd&&(+plannedEnd-+now<breakMinutes*60000||plannedEnd<=now))throw new BadRequestException('Giờ ra dự kiến hoặc thời gian nghỉ không hợp lệ');const a=await tx.officeAttendance.create({data:{membershipId,shiftId,actualIn:now,breakMinutes,status:pending?'OPEN_PENDING':'OPEN',reason,evidence:{create:evidence}}});if(plannedEnd)await tx.setting.create({data:{key:'office-planned-end:'+a.id,value:plannedEnd.toISOString()}});await tx.audit.create({data:{userId:u.id,action:'CHECK_IN',entity:'OfficeAttendance',entityId:a.id}});await this.notifyManagers(tx,m.departmentId,u.id,'CHECK_IN',pending?'Có chấm công vào cần kiểm tra':'Nhân viên đã chấm công vào',a.id);return a},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
- async checkOut(token:string,id:string,b:Record<string,unknown>){const u=await this.actor(token);return this.db.$transaction(async tx=>{await fence(tx);const a=await tx.officeAttendance.findUnique({where:{id},include:{membership:true,shift:{include:{location:true}}}});if(!a||a.membership.userId!==u.id||!a.membership.approved)throw new ForbiddenException();await this.scope(tx,u,a.membership.departmentId);if(a.actualOut)throw new BadRequestException('Đã check-out');const now=new Date(),evidence=this.evidence(b,'OUT',now);this.checkLocation(evidence,a.shift?.location);let paidMinutes:number;try{paidMinutes=attendanceMinutes(a.actualIn,now,a.breakMinutes)}catch{throw new BadRequestException('Khoảng thời gian làm việc hoặc nghỉ không hợp lệ')}const row=await tx.officeAttendance.update({where:{id},data:{actualOut:now,paidMinutes,status:a.status==='OPEN_PENDING'?'PENDING':'APPROVED',evidence:{create:evidence}}});await tx.audit.create({data:{userId:u.id,action:'CHECK_OUT',entity:'OfficeAttendance',entityId:id}});await this.notifyManagers(tx,a.membership.departmentId,u.id,'CHECK_OUT',row.status==='PENDING'?'Có chấm công chờ duyệt':'Nhân viên đã chấm công ra',id);return row},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
+ async checkIn(token:string,b:Record<string,unknown>){
+  const user=await this.actor(token),membershipId=field(b.membershipId);
+  const workMode=b.workMode;
+  if(workMode!==undefined&&!['hourly','fixed'].includes(String(workMode)))throw new BadRequestException('Loại chấm công không hợp lệ.');
+  const workName=workMode?field(b.workName,160):null;
+  const shiftId=workName?null:b.shiftId?field(b.shiftId):null;
+  const key=this.attendanceRequestKey(user.id,'IN',b.requestId);
+  return this.db.$transaction(async tx=>{
+   await fence(tx);
+   const now=new Date(),member=await tx.officeMembership.findUnique({where:{id:membershipId}});
+   if(!member?.approved||member.userId!==user.id)throw new ForbiddenException();
+   await this.scope(tx,user,member.departmentId);
+   if(key){
+    const replay=await tx.setting.findUnique({where:{key}});
+    if(typeof replay?.value==='string'){
+     const row=await tx.officeAttendance.findUnique({where:{id:replay.value}});
+     if(row?.membershipId!==membershipId)throw new BadRequestException('Mã yêu cầu đã được dùng cho ca khác.');
+     return row;
+    }
+   }
+   if(await tx.officeAttendance.findFirst({where:{membership:{userId:user.id},actualOut:null}}))
+    throw new BadRequestException('Đang có ca mở. Hãy chấm công ra tại phòng ban đang có ca.');
+   const shift=await this.checkInShift(tx,membershipId,shiftId,now);
+   const breakMinutes=shift?.breakMinutes??b.breakMinutes??0;
+   if(typeof breakMinutes!=='number'||!Number.isSafeInteger(breakMinutes)||breakMinutes<0||breakMinutes>1440)
+    throw new BadRequestException('Thời gian nghỉ không hợp lệ');
+   let planned=shift?.endsAt??null;
+   if(b.plannedEnd){
+    const time=field(b.plannedEnd,5);
+    if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw new BadRequestException('Giờ ra dự kiến không hợp lệ.');
+    planned=new Date(+new Date(dayKey(now)+'T'+time+':00+07:00')+(b.nextDay===true?86400000:0));
+   }
+   if((key&&!planned)||(planned&&(+planned-+now<=breakMinutes*60000||+planned-+now>86400000)))
+    throw new BadRequestException('Chọn giờ ra dự kiến sau giờ vào, tối đa 24 giờ và dài hơn thời gian nghỉ.');
+   this.validateGpsTime(b.gpsAt,now,!!key);
+   const evidence=this.evidence(b,'IN',now);
+   this.checkLocation(evidence,shift?.location);
+   const pending=!shift||requiresApproval(now,shift.startsAt);
+   let overtimeRate:Prisma.Decimal|null=null,fixedPay:Prisma.Decimal|null=null;
+   if(workName){
+    const policy=await tx.setting.findUnique({where:{key:(workMode==='fixed'?'office-direct-fixed-rate:':'office-overtime-rate:')+member.departmentId}});
+    if(!policy?.value)throw new BadRequestException('Quản trị viên chưa thiết lập đơn giá cho loại công này.');
+    const rate=this.overtimeRate(policy.value);
+    if(workMode==='fixed'){fixedPay=rate;overtimeRate=new Prisma.Decimal(0);}
+    else overtimeRate=rate;
+   }
+   const reason=pending||b.reason?field(b.reason,1000):'';
+   const row=await tx.officeAttendance.create({data:{membershipId,shiftId,actualIn:now,breakMinutes,workName,fixedPay,overtimeRate,status:pending?'OPEN_PENDING':'OPEN',reason,evidence:{create:evidence}}});
+   if(planned)await tx.setting.create({data:{key:'office-planned-end:'+row.id,value:planned.toISOString()}});
+   if(key)await tx.setting.create({data:{key,value:row.id}});
+   await tx.audit.create({data:{userId:user.id,action:'CHECK_IN',entity:'OfficeAttendance',entityId:row.id}});
+   await this.notifyManagers(tx,member.departmentId,user.id,'CHECK_IN',pending?'Có chấm công vào cần kiểm tra':'Nhân viên đã chấm công vào',row.id);
+   return row;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
+ async checkOut(token:string,id:string,b:Record<string,unknown>){
+  const user=await this.actor(token),key=this.attendanceRequestKey(user.id,'OUT',b.requestId);
+  return this.db.$transaction(async tx=>{
+   await fence(tx);
+   const row=await tx.officeAttendance.findUnique({where:{id},include:{membership:true,shift:{include:{location:true}}}});
+   if(!row||row.membership.userId!==user.id||!row.membership.approved)throw new ForbiddenException();
+   await this.scope(tx,user,row.membership.departmentId);
+   if(key){
+    const replay=await tx.setting.findUnique({where:{key}});
+    if(replay?.value===id&&row.actualOut)return row;
+    if(replay)throw new BadRequestException('Mã yêu cầu đã được dùng cho ca khác.');
+   }
+   if(row.actualOut)throw new BadRequestException('Đã chấm công ra.');
+   const now=new Date(),planned=await this.plannedCheckout(tx,id,row.shift?.endsAt);
+   await this.payrollGuard(tx,row.membership.departmentId,row.actualIn,now);
+   const late=!!planned&&requiresApproval(now,planned);
+   const note=late?field(b.reason,1000):'';
+   const breakMinutes=b.breakMinutes===undefined?row.breakMinutes:b.breakMinutes;
+   if(typeof breakMinutes!=='number'||+now-+row.actualIn>86400000)
+    throw new BadRequestException('Khoảng thời gian làm việc hoặc nghỉ không hợp lệ.');
+   this.validateGpsTime(b.gpsAt,now,!!key);
+   const evidence=this.evidence(b,'OUT',now);
+   this.checkLocation(evidence,row.shift?.location);
+   let paidMinutes:number;
+   try{paidMinutes=attendanceMinutes(row.actualIn,now,breakMinutes)}
+   catch{throw new BadRequestException('Khoảng thời gian làm việc hoặc nghỉ không hợp lệ.');}
+   const result=await tx.officeAttendance.update({where:{id},data:{
+    actualOut:now,breakMinutes,paidMinutes,status:late||row.status==='OPEN_PENDING'?'PENDING':'APPROVED',
+    reason:note?[row.reason,'Ra muộn: '+note].filter(Boolean).join(' · '):row.reason,evidence:{create:evidence},
+   }});
+   if(key)await tx.setting.create({data:{key,value:id}});
+   await tx.audit.create({data:{userId:user.id,action:'CHECK_OUT',entity:'OfficeAttendance',entityId:id}});
+   await this.notifyManagers(tx,row.membership.departmentId,user.id,'CHECK_OUT',result.status==='PENDING'?'Có chấm công chờ duyệt':'Nhân viên đã chấm công ra',id);
+   return result;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
+ private async presentAttendanceMonth<T extends {id:string;actualIn:Date;actualOut:Date|null;breakMinutes:number;paidMinutes:number|null;status:string;overtimeRate:Prisma.Decimal|null}>(tx:Prisma.TransactionClient,rows:T[],month:string){
+  const {start,end}=attendancePeriod(month);
+  const key=(id:string)=>'office-attendance-allocation:'+id;
+  const cross=rows.filter(row=>row.actualOut&&row.status==='APPROVED'&&row.overtimeRate===null&&
+   (monthOf(row.actualIn)!==monthOf(row.actualOut)||monthOf(new Date(roundedTime(row.actualIn,'IN')*60000))!==monthOf(new Date(roundedTime(row.actualOut,'OUT')*60000-1))));
+  const crossIds=new Set(cross.map(row=>row.id));
+  const settings=cross.length?await tx.setting.findMany({where:{key:{in:cross.map(row=>key(row.id))}}}):[];
+  const values=new Map(settings.map(entry=>[entry.key,entry.value]));
+  return rows.map(row=>{
+   let periodPaidMinutes:number|null=null;
+   if(row.status==='APPROVED'&&row.actualOut&&row.paidMinutes!==null){
+    if(crossIds.has(row.id)){
+     const value=values.get(key(row.id)) as {actualIn?:string;actualOut?:string;breakMinutes?:number;paidMinutes?:number;allocation?:unknown}|undefined;
+     if(value?.actualIn===row.actualIn.toISOString()&&value.actualOut===row.actualOut.toISOString()&&value.breakMinutes===row.breakMinutes&&value.paidMinutes===row.paidMinutes){
+      try{periodPaidMinutes=validateAttendanceAllocation(row.actualIn,row.actualOut,row.breakMinutes,value.allocation).find(part=>part.month===month)?.minutes??0;}catch{}
+     }
+    }else if(row.actualIn>=start&&row.actualOut<=end)periodPaidMinutes=row.paidMinutes;
+   }
+   return {...row,periodPaidMinutes,roundedIn:new Date(roundedTime(row.actualIn,'IN')*60000),
+    roundedOut:row.actualOut?new Date(roundedTime(row.actualOut,'OUT')*60000):null};
+  });
+ }
  async attendance(token:string,departmentId:string,month:string){
   const user=await this.actor(token),{start,end}=attendancePeriod(month);
   return this.db.$transaction(async tx=>{
@@ -178,21 +314,26 @@ export class OfficeService{
    const rows=await tx.officeAttendance.findMany({
     where:{membership:{departmentId,...(manages?{}:{userId:user.id})},actualIn:{lt:end},OR:[{actualOut:null},{actualOut:{gte:start}}]},
     include:{shift:{select:{endsAt:true}},membership:{select:{employeeCode:true,employeeName:true,userId:true}},
-     evidence:{select:{id:true,kind:true,capturedAt:true,latitude:true,longitude:true,accuracy:true,expiresAt:true}}},
+     evidence:{select:{id:true,kind:true,capturedAt:true,gpsObservedAt:true,clientCapturedAt:true,latitude:true,longitude:true,accuracy:true,expiresAt:true}}},
     orderBy:{actualIn:'desc'},take:1000,
    });
    const [settings,finalized]=await Promise.all([
-    tx.setting.findMany({where:{key:{in:rows.flatMap(row=>['office-planned-end:'+row.id,'office-edit-grant:'+row.id])}}}),
+    tx.setting.findMany({where:{key:{in:rows.flatMap(row=>['office-planned-end:'+row.id,'office-edit-grant:'+row.id,...row.evidence.map(e=>'office-evidence-request:'+e.id)])}}}),
     tx.officePayrollPeriod.findMany({where:{departmentId,status:'FINALIZED'},select:{month:true}}),
    ]);
    const values=new Map(settings.map(row=>[row.key,row.value]));
-   return rows.map(({membership:{userId,...membership},...row})=>{
+   const display=await this.presentAttendanceMonth(tx,rows,month);
+   return display.map(({membership:{userId,...membership},...row})=>{
     const grant=values.get('office-edit-grant:'+row.id) as {active?:boolean}|undefined;
     const owner=userId===user.id;
     const activeGrant=grant?.active===true;
     const range=row.actualOut?payrollMonths(row.actualIn,row.actualOut):null;
     const editable=!!range&&!finalized.some(period=>period.month>=range.gte&&period.month<=range.lte);
-    return {...row,membership,plannedEnd:values.get('office-planned-end:'+row.id)??row.shift?.endsAt??null,
+    return {...row,membership,evidence:row.evidence.map(e=>{
+     const request=values.get('office-evidence-request:'+e.id) as {status?:string;reason?:string}|undefined;
+     return {...e,replacementReason:request?.status==='PENDING'?request.reason:null,
+      canReplace:owner&&request?.status==='PENDING',canRequest:manages&&!owner&&request?.status!=='PENDING'};
+    }),plannedEnd:values.get('office-planned-end:'+row.id)??row.shift?.endsAt??null,
      canEdit:editable&&(row.overtimeRate!==null?user.role==='ADMIN':manages||(owner&&activeGrant)),
      canGrantEdit:user.role==='ADMIN'&&editable&&row.overtimeRate===null&&!activeGrant,
      editGrantActive:(owner||manages)&&activeGrant,
@@ -259,32 +400,82 @@ export class OfficeService{
    return rows;
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,timeout:30000});
  }
- async attendanceReport(token:string,departmentId:string,month:string,membershipId?:string){
+ async attendanceReport(token:string,departmentId:string,month:string,membershipId?:string,selected?:string){
   const user=await this.actor(token),{start,end}=attendancePeriod(month);
   return this.db.$transaction(async tx=>{
    const own=await this.scope(tx,user,departmentId);
    const visible={departmentId,...(user.role==='ADMIN'||own?.manager?{}:{userId:user.id})};
+   const selectedIds=selected?[...new Set(selected.split(','))]:[];
+   if(selectedIds.length>100||selectedIds.some(id=>!id||id.length>120))
+    throw new BadRequestException('Chọn tối đa 100 nhân viên.');
+   if(selectedIds.length&&await tx.officeMembership.count({where:{...visible,id:{in:selectedIds}}})!==selectedIds.length)
+    throw new ForbiddenException();
    const member=membershipId?await tx.officeMembership.findFirst({
     where:{id:membershipId,...visible},select:{employeeCode:true,employeeName:true},
    }):null;
    if(membershipId&&!member)throw new ForbiddenException();
    const rows=await tx.officeAttendance.findMany({
-    where:{membership:visible,membershipId:membershipId||undefined,actualIn:{lt:end},OR:[{actualOut:null},{actualOut:{gte:start}}]},
-    select:{actualIn:true,actualOut:true,breakMinutes:true,paidMinutes:true,status:true,reason:true,
+    where:{membership:visible,membershipId:membershipId||(selectedIds.length?{in:selectedIds}:undefined),actualIn:{lt:end},OR:[{actualOut:null},{actualOut:{gte:start}}]},
+    select:{id:true,membershipId:true,overtimeRate:true,actualIn:true,actualOut:true,breakMinutes:true,paidMinutes:true,status:true,reason:true,
      membership:{select:{employeeCode:true,employeeName:true}}},
     orderBy:[{membership:{employeeCode:'asc'}},{actualIn:'asc'},{id:'asc'}],take:10001,
    });
    if(rows.length>10000)throw new BadRequestException('Chọn từng nhân viên để xuất tối đa 10.000 bản ghi.');
-   return {member,rows};
+   const reportRows=await this.presentAttendanceMonth(tx,rows,month);
+   return {member,rows:reportRows};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
- async approveAttendance(token:string,id:string,b:Record<string,unknown>){const u=await this.actor(token);if(typeof b.approved!=='boolean')throw new BadRequestException();const reason=field(b.reason,1000),approved=b.approved;return this.db.$transaction(async tx=>{await fence(tx);const a=await tx.officeAttendance.findUnique({where:{id},include:{membership:true}});if(!a)throw new ForbiddenException();await this.scope(tx,u,a.membership.departmentId,true);if(a.overtimeRate!==null&&u.role!=='ADMIN')throw new ForbiddenException();if(a.status!=='PENDING'||!a.actualOut)throw new BadRequestException('Công không chờ duyệt');await this.payrollGuard(tx,a.membership.departmentId,a.actualIn,a.actualOut);const row=await tx.officeAttendance.update({where:{id},data:{status:approved?'APPROVED':'REJECTED'}});await tx.audit.create({data:{userId:u.id,action:approved?'APPROVE':'REJECT',entity:'OfficeAttendance',entityId:id}});await tx.setting.create({data:{key:'office-attendance-review:'+id+':'+randomUUID(),value:{reason,approved,reviewer:u.id,reviewedAt:new Date().toISOString()}}});await tx.officeNotification.create({data:{userId:a.membership.userId,kind:'ATTENDANCE_REVIEW',title:approved?'Chấm công đã được duyệt':'Chấm công không được duyệt',entityId:id}});return row},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
+ async approveAttendance(token:string,id:string,b:Record<string,unknown>){const u=await this.actor(token);if(typeof b.approved!=='boolean')throw new BadRequestException();const reason=field(b.reason,1000),approved=b.approved;return this.db.$transaction(async tx=>{await fence(tx);const a=await tx.officeAttendance.findUnique({where:{id},include:{membership:true}});if(!a)throw new ForbiddenException();await this.scope(tx,u,a.membership.departmentId,true);if(a.overtimeRate!==null&&u.role!=='ADMIN')throw new ForbiddenException();if(a.status!=='PENDING'||!a.actualOut)throw new BadRequestException('Công không chờ duyệt');if(approved&&a.workName&&monthOf(a.actualIn)!==monthOf(new Date(+a.actualOut-1)))throw new BadRequestException('Ca ngoài giờ giao tháng. Điều chỉnh và tách thành hai ca trước khi duyệt.');await this.payrollGuard(tx,a.membership.departmentId,a.actualIn,a.actualOut);const row=await tx.officeAttendance.update({where:{id},data:{status:approved?'APPROVED':'REJECTED'}});await tx.audit.create({data:{userId:u.id,action:approved?'APPROVE':'REJECT',entity:'OfficeAttendance',entityId:id}});await tx.setting.create({data:{key:'office-attendance-review:'+id+':'+randomUUID(),value:{reason,approved,reviewer:u.id,reviewedAt:new Date().toISOString()}}});await tx.officeNotification.create({data:{userId:a.membership.userId,kind:'ATTENDANCE_REVIEW',title:approved?'Chấm công đã được duyệt':'Chấm công không được duyệt',entityId:id}});return row},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
 
  async viewEvidence(token:string,id:string){const u=await this.actor(token);const e=await this.db.officeEvidence.findUnique({where:{id},include:{attendance:{include:{membership:true}}}});if(!e)throw new ForbiddenException();const m=e.attendance.membership,own=await this.scope(this.db,u,m.departmentId);if(u.role!=='ADMIN'&&!own?.manager&&m.userId!==u.id)throw new ForbiddenException();if(!e.data||e.expiresAt<=new Date())throw new BadRequestException('Ảnh đã hết hạn');return {photo:'data:'+e.mime+';base64,'+Buffer.from(e.data).toString('base64'),expiresAt:e.expiresAt}}
+ async requestEvidenceReplacement(token:string,id:string,input:Record<string,unknown>){
+  const user=await this.actor(token),reason=field(input.reason,1000);
+  return this.db.$transaction(async tx=>{
+   await fence(tx);
+   const evidence=await tx.officeEvidence.findUnique({where:{id},include:{attendance:{include:{membership:true}}}});
+   if(!evidence)throw new ForbiddenException();
+   const member=evidence.attendance.membership;
+   await this.scope(tx,user,member.departmentId,true);
+   if(member.userId===user.id)throw new ForbiddenException();
+   const key='office-evidence-request:'+id,old=await tx.setting.findUnique({where:{key}});
+   if((old?.value as {status?:string}|undefined)?.status==='PENDING')
+    throw new BadRequestException('Đang có yêu cầu thay ảnh.');
+   const value={status:'PENDING',reason,requestedBy:user.id,requestedAt:new Date().toISOString()};
+   await tx.setting.upsert({where:{key},create:{key,value},update:{value}});
+   const audit=await tx.audit.create({data:{userId:user.id,action:'REQUEST_EVIDENCE',entity:'OfficeEvidence',entityId:id}});
+   await tx.setting.create({data:{key:'office-evidence-history:'+audit.id,value}});
+   await tx.officeNotification.create({data:{userId:member.userId,kind:'EVIDENCE_REQUEST',title:'Cần thay minh chứng chấm công',entityId:evidence.attendanceId}});
+   return {requested:true};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
+ async replaceEvidence(token:string,id:string,input:Record<string,unknown>){
+  const user=await this.actor(token);
+  return this.db.$transaction(async tx=>{
+   await fence(tx);
+   const evidence=await tx.officeEvidence.findUnique({where:{id},include:{attendance:{include:{membership:true}}}});
+   if(!evidence||evidence.attendance.membership.userId!==user.id||!evidence.attendance.membership.approved)
+    throw new ForbiddenException();
+   const member=evidence.attendance.membership;
+   await this.scope(tx,user,member.departmentId);
+   const key='office-evidence-request:'+id,old=await tx.setting.findUnique({where:{key}});
+   const request=old?.value as {status?:string;reason?:string;requestedBy?:string;requestedAt?:string}|undefined;
+   if(request?.status!=='PENDING')throw new BadRequestException('Không có yêu cầu thay ảnh đang chờ.');
+   const now=new Date(),replacement=this.evidence({
+    photo:input.photo,latitude:evidence.latitude,longitude:evidence.longitude,accuracy:evidence.accuracy,
+   },evidence.kind,now);
+   await tx.officeEvidence.update({where:{id},data:{data:replacement.data,mime:replacement.mime,expiresAt:replacement.expiresAt}});
+   const value={...request,status:'REPLACED',replacedAt:now.toISOString(),replacedBy:user.id};
+   await tx.setting.update({where:{key},data:{value}});
+   const audit=await tx.audit.create({data:{userId:user.id,action:'REPLACE_EVIDENCE',entity:'OfficeEvidence',entityId:id}});
+   await tx.setting.create({data:{key:'office-evidence-history:'+audit.id,value}});
+   await this.notifyManagers(tx,member.departmentId,user.id,'EVIDENCE_REPLACED','Nhân viên đã thay minh chứng chấm công',evidence.attendanceId);
+   return {replaced:true};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
  async purgeEvidence(token:string){const u=await this.actor(token);if(u.role!=='ADMIN')throw new ForbiddenException();return this.db.$transaction(async tx=>{const result=await tx.officeEvidence.updateMany({where:{expiresAt:{lte:new Date()},data:{not:null}},data:{data:null}});await tx.audit.create({data:{userId:u.id,action:'PURGE_EXPIRED',entity:'OfficeEvidence',entityId:String(result.count)}});return result})}
 
  async grantAttendanceEdit(token:string,id:string,b:Record<string,unknown>){const u=await this.actor(token),reason=field(b.reason,1000);return this.db.$transaction(async tx=>{await fence(tx);const a=await tx.officeAttendance.findUnique({where:{id},include:{membership:true}});if(!a||!a.actualOut)throw new BadRequestException('Công chưa hoàn thành');if(a.overtimeRate!==null)throw new ForbiddenException();await this.scope(tx,u,a.membership.departmentId,true);await this.payrollGuard(tx,a.membership.departmentId,a.actualIn,a.actualOut);const key='office-edit-grant:'+id;const grant=await tx.setting.upsert({where:{key},create:{key,value:{active:true,reason,by:u.id}},update:{value:{active:true,reason,by:u.id}}});await tx.audit.create({data:{userId:u.id,action:'GRANT_EDIT',entity:'OfficeAttendance',entityId:id}});await tx.officeNotification.create({data:{userId:a.membership.userId,kind:'ATTENDANCE_EDIT_GRANT',title:'Bạn được phép sửa một lần bản ghi chấm công',entityId:id}});return grant},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
- async editAttendance(token:string,id:string,b:Record<string,unknown>){const u=await this.actor(token),reason=field(b.reason,1000),actualIn=new Date(field(b.actualIn)),actualOut=new Date(field(b.actualOut)),breakMinutes=b.breakMinutes;if(!Number.isFinite(+actualIn)||!Number.isFinite(+actualOut)||actualOut>new Date()||typeof breakMinutes!=='number')throw new BadRequestException('Thời gian không hợp lệ');let paidMinutes:number;try{paidMinutes=attendanceMinutes(actualIn,actualOut,breakMinutes)}catch{throw new BadRequestException('Khoảng công không hợp lệ')}return this.db.$transaction(async tx=>{await fence(tx);const a=await tx.officeAttendance.findUnique({where:{id},include:{membership:true}});if(!a||!a.actualOut)throw new BadRequestException('Công chưa hoàn thành');const own=await this.scope(tx,u,a.membership.departmentId);if(a.overtimeRate!==null&&u.role!=='ADMIN')throw new ForbiddenException();const overtimeRate=a.overtimeRate===null?null:b.overtimeRate===undefined?a.overtimeRate:this.overtimeRate(b.overtimeRate);if(overtimeRate!==null)paidMinutes=this.payableOvertime(actualIn,actualOut,breakMinutes);await this.payrollGuard(tx,a.membership.departmentId,a.actualIn,a.actualOut);await this.payrollGuard(tx,a.membership.departmentId,actualIn,actualOut);const privileged=u.role==='ADMIN'||own?.manager;if(!privileged&&a.membership.userId!==u.id)throw new ForbiddenException();const key='office-edit-grant:'+id;const grant=await tx.setting.findUnique({where:{key}});if(!privileged&&(!grant||!(grant.value as {active?:boolean})?.active))throw new ForbiddenException('Chưa được cấp quyền chỉnh sửa');if(await tx.officeAttendance.findFirst({where:{id:{not:id},membership:{userId:a.membership.userId},actualIn:{lt:actualOut},OR:[{actualOut:null},{actualOut:{gt:actualIn}}]}}))throw new BadRequestException('Công bị chồng lấn');const row=await tx.officeAttendance.update({where:{id},data:{actualIn,actualOut,breakMinutes,paidMinutes,overtimeRate,status:'PENDING',reason}});if(grant)await tx.setting.update({where:{key},data:{value:{active:false,consumedBy:u.id}}});const audit=await tx.audit.create({data:{userId:u.id,action:'EDIT',entity:'OfficeAttendance',entityId:id}});await tx.setting.create({data:{key:'office-edit-history:'+audit.id,value:{reason,before:{actualIn:a.actualIn.toISOString(),actualOut:a.actualOut.toISOString(),breakMinutes:a.breakMinutes,paidMinutes:a.paidMinutes,overtimeRate:a.overtimeRate?.toString()??null,status:a.status,reason:a.reason},after:{actualIn:actualIn.toISOString(),actualOut:actualOut.toISOString(),breakMinutes,paidMinutes,overtimeRate:overtimeRate?.toString()??null,status:'PENDING',reason}}}});return row},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
+ async editAttendance(token:string,id:string,b:Record<string,unknown>){const u=await this.actor(token),reason=field(b.reason,1000),actualIn=new Date(field(b.actualIn)),actualOut=new Date(field(b.actualOut)),breakMinutes=b.breakMinutes;if(!Number.isFinite(+actualIn)||!Number.isFinite(+actualOut)||actualOut>new Date()||typeof breakMinutes!=='number')throw new BadRequestException('Thời gian không hợp lệ');let paidMinutes:number;try{paidMinutes=attendanceMinutes(actualIn,actualOut,breakMinutes)}catch{throw new BadRequestException('Khoảng công không hợp lệ')}return this.db.$transaction(async tx=>{await fence(tx);const a=await tx.officeAttendance.findUnique({where:{id},include:{membership:true}});if(!a||!a.actualOut)throw new BadRequestException('Công chưa hoàn thành');const own=await this.scope(tx,u,a.membership.departmentId);if(a.overtimeRate!==null&&u.role!=='ADMIN')throw new ForbiddenException();const overtimeRate=a.overtimeRate===null?null:a.fixedPay||b.overtimeRate===undefined?a.overtimeRate:this.overtimeRate(b.overtimeRate);if(overtimeRate!==null&&!a.workName)paidMinutes=this.payableOvertime(actualIn,actualOut,breakMinutes);await this.payrollGuard(tx,a.membership.departmentId,a.actualIn,a.actualOut);await this.payrollGuard(tx,a.membership.departmentId,actualIn,actualOut);const privileged=u.role==='ADMIN'||own?.manager;if(!privileged&&a.membership.userId!==u.id)throw new ForbiddenException();const key='office-edit-grant:'+id;const grant=await tx.setting.findUnique({where:{key}});if(!privileged&&(!grant||!(grant.value as {active?:boolean})?.active))throw new ForbiddenException('Chưa được cấp quyền chỉnh sửa');if(await tx.officeAttendance.findFirst({where:{id:{not:id},membership:{userId:a.membership.userId},actualIn:{lt:actualOut},OR:[{actualOut:null},{actualOut:{gt:actualIn}}]}}))throw new BadRequestException('Công bị chồng lấn');const row=await tx.officeAttendance.update({where:{id},data:{actualIn,actualOut,breakMinutes,paidMinutes,overtimeRate,status:'PENDING',reason}});if(grant)await tx.setting.update({where:{key},data:{value:{active:false,consumedBy:u.id}}});const audit=await tx.audit.create({data:{userId:u.id,action:'EDIT',entity:'OfficeAttendance',entityId:id}});await tx.setting.create({data:{key:'office-edit-history:'+audit.id,value:{reason,before:{actualIn:a.actualIn.toISOString(),actualOut:a.actualOut.toISOString(),breakMinutes:a.breakMinutes,paidMinutes:a.paidMinutes,overtimeRate:a.overtimeRate?.toString()??null,status:a.status,reason:a.reason},after:{actualIn:actualIn.toISOString(),actualOut:actualOut.toISOString(),breakMinutes,paidMinutes,overtimeRate:overtimeRate?.toString()??null,status:'PENDING',reason}}}});return row},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
 
  private overtimeRate(value:unknown){
   if(typeof value!=='string'||!/^\d{1,12}(\.\d{1,2})?$/.test(value)||Number(value)<=0)
@@ -304,12 +495,18 @@ export class OfficeService{
   const key='office-overtime-rate:'+departmentId;
   if(input===undefined){
    const row=await this.db.setting.findUnique({where:{key}});
-   return {rate:typeof row?.value==='string'?row.value:''};
+   const fixed=await this.db.setting.findUnique({where:{key:'office-direct-fixed-rate:'+departmentId}});
+   return {rate:typeof row?.value==='string'?row.value:'',fixedRate:typeof fixed?.value==='string'?fixed.value:''};
   }
   if(user.role!=='ADMIN')throw new ForbiddenException();
   const rate=input.rate===''?'':this.overtimeRate(input.rate).toString();
+  const fixedRate=input.fixedRate===undefined?undefined:input.fixedRate===''?'':this.overtimeRate(input.fixedRate).toString();
   return this.db.$transaction(async tx=>{
    await tx.setting.upsert({where:{key},create:{key,value:rate},update:{value:rate}});
+   if(fixedRate!==undefined){
+    const fixedKey='office-direct-fixed-rate:'+departmentId;
+    await tx.setting.upsert({where:{key:fixedKey},create:{key:fixedKey,value:fixedRate},update:{value:fixedRate}});
+   }
    await tx.audit.create({data:{userId:user.id,action:'OVERTIME_POLICY',entity:'OfficeDepartment',entityId:departmentId}});
    return {rate};
   });
@@ -351,24 +548,32 @@ export class OfficeService{
   return this.db.$transaction(async tx=>{
    await fence(tx);
    await this.scope(tx,user,departmentId,true);
+   const department=await tx.officeDepartment.findUniqueOrThrow({where:{id:departmentId},select:{code:true}});
+   let skipped=0;
    for(const [index,value] of rows.entries()){
     try{
      if(!value||typeof value!=='object'||Array.isArray(value))throw new BadRequestException('Dòng không hợp lệ.');
      const row=value as Record<string,unknown>;
+     if(row.departmentCode!==undefined&&field(row.departmentCode,80)!==department.code)
+      throw new BadRequestException('Mã phòng ban không khớp phòng ban đang chọn.');
      const employeeCode=field(row.employeeCode,80);
      const member=await tx.officeMembership.findUnique({where:{departmentId_employeeCode:{departmentId,employeeCode}},select:{id:true}});
      if(!member)throw new BadRequestException('Mã nhân viên không có trong phòng ban đã chọn.');
      const timestamp=(raw:unknown)=>{
-      const text=field(raw,16),day=validDay(text.slice(0,10));
+      const text=field(raw,19),day=validDay(text.slice(0,10));
       const time=text.slice(11);
-      if(text[10]!==' '||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))
+      if(text[10]!==' '||!/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(time))
        throw new BadRequestException('Giờ phải theo mẫu YYYY-MM-DD HH:mm.');
-      return day+'T'+time+':00+07:00';
+      return day+'T'+time+(time.length===5?':00':'')+'+07:00';
      };
      if(!Number.isSafeInteger(row.breakMinutes)||Number(row.breakMinutes)<0)throw new BadRequestException('Phút nghỉ phải là số nguyên từ 0 trở lên.');
+     const actualIn=timestamp(row.actualIn),actualOut=timestamp(row.actualOut);
+     if(input.skipExisting===true&&await tx.officeAttendance.findFirst({where:{
+      membershipId:member.id,actualIn:new Date(actualIn),actualOut:new Date(actualOut),
+     },select:{id:true}})){skipped++;continue;}
      await this.supplement(tx,user,{
-      membershipId:member.id,reason:row.reason,actualIn:timestamp(row.actualIn),
-      actualOut:timestamp(row.actualOut),breakMinutes:row.breakMinutes,
+      membershipId:member.id,reason:row.reason,actualIn,
+      actualOut,breakMinutes:row.breakMinutes,
      });
     }catch(error){
      if(error instanceof BadRequestException||error instanceof ForbiddenException)
@@ -376,7 +581,7 @@ export class OfficeService{
      throw error;
     }
    }
-   return {imported:rows.length};
+   return {imported:rows.length-skipped,...(input.skipExisting===true?{skipped}:{})};
   },{timeout:30000,isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
  async moduleImages(token:string){
@@ -559,7 +764,12 @@ export class OfficeService{
  async notifications(token:string){const u=await this.actor(token);return this.db.$transaction(async tx=>{const unread=await tx.officeNotification.count({where:{userId:u.id,readAt:null}});const items=await tx.officeNotification.findMany({where:{userId:u.id},orderBy:[{createdAt:'desc'},{id:'desc'}],take:100});return {unread,items}},{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead})}
  async readNotifications(token:string,b:Record<string,unknown>){const u=await this.actor(token);const all=b.all===true,id=all?undefined:field(b.id);const result=await this.db.officeNotification.updateMany({where:{userId:u.id,readAt:null,...(all?{}:{id})},data:{readAt:new Date()}});return {updated:result.count}}
 
- private async notifyManagers(tx:Prisma.TransactionClient,departmentId:string,actorId:string,kind:string,title:string,entityId:string){const managers=await tx.officeMembership.findMany({where:{departmentId,approved:true,manager:true,user:{active:true},userId:{not:actorId}},select:{userId:true}});if(managers.length)await tx.officeNotification.createMany({data:managers.map(m=>({userId:m.userId,kind,title,entityId}))})}
+ private async notifyManagers(tx:Prisma.TransactionClient,departmentId:string,actorId:string,kind:string,title:string,entityId:string){
+  const recipients=await tx.user.findMany({where:{active:true,id:{not:actorId},OR:[
+   {role:'ADMIN'},{officeMemberships:{some:{departmentId,approved:true,manager:true}}},
+  ]},select:{id:true}});
+  if(recipients.length)await tx.officeNotification.createMany({data:recipients.map(user=>({userId:user.id,kind,title,entityId}))});
+ }
 
  async uploadTemplate(token:string,b:Record<string,unknown>){const u=await this.actor(token),departmentId=field(b.departmentId),code=field(b.code,40),name=field(b.name,200),filename=field(b.filename,200),format=filename.toLowerCase().split('.').pop()??'';await this.scope(this.db,u,departmentId,true);if(!/^[^/\\\\]+\.(docx|xlsx)$/i.test(filename)||typeof b.data!=='string'||b.data.length>1398104||! /^[A-Za-z0-9+/]+={0,2}$/.test(b.data))throw new BadRequestException('Tệp không hợp lệ');const data=Buffer.from(b.data,'base64');let fields:Awaited<ReturnType<typeof detectTemplate>>;try{fields=await detectTemplate(data,format)}catch{throw new BadRequestException('Không đọc được mẫu hoặc tệp vượt giới hạn')}if(!fields.length)throw new BadRequestException('Không tìm thấy trường tô vàng hỗ trợ');return this.db.$transaction(async tx=>{await fence(tx);await this.scope(tx,u,departmentId,true);const template=await tx.officeDocumentTemplate.upsert({where:{departmentId_code:{departmentId,code}},create:{departmentId,code,name},update:{name}});const last=await tx.officeTemplateVersion.aggregate({where:{templateId:template.id},_max:{version:true}});const v=await tx.officeTemplateVersion.create({data:{templateId:template.id,version:(last._max.version??0)+1,filename,format,data,createdBy:u.id,fields:{create:fields}},select:{id:true,version:true,filename:true,fields:true}});await tx.audit.create({data:{userId:u.id,action:'UPLOAD_TEMPLATE',entity:'OfficeTemplateVersion',entityId:v.id}});return v},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
  async templates(token:string,departmentId:string){const u=await this.actor(token);await this.scope(this.db,u,departmentId);return this.db.officeDocumentTemplate.findMany({where:{departmentId},include:{versions:{select:{id:true,version:true,filename:true,format:true,createdAt:true,fields:true},orderBy:{version:'desc'},take:20}},orderBy:{code:'asc'},take:100})}

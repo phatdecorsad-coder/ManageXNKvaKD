@@ -355,11 +355,14 @@ model OfficeAttendance {
  actualOut DateTime?
  breakMinutes Int @default(0)
  paidMinutes Int?
+ workName String?
+ fixedPay Decimal? @db.Decimal(20,2)
  overtimeRate Decimal? @db.Decimal(20,2)
  status String @default("OPEN")
  reason String @default("")
  evidence OfficeEvidence[]
  @@index([membershipId,actualIn])
+ @@index([status,actualIn])
 }
 model OfficeEvidence {
  id String @id @default(uuid())
@@ -367,6 +370,8 @@ model OfficeEvidence {
  attendance OfficeAttendance @relation(fields:[attendanceId],references:[id])
  kind String
  capturedAt DateTime
+ gpsObservedAt DateTime?
+ clientCapturedAt DateTime?
  latitude Float
  longitude Float
  accuracy Float
