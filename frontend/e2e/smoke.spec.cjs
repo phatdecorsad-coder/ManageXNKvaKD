@@ -82,7 +82,7 @@ test('mobile navigation',async({page})=>{
   const box=await camera.boundingBox();
   expect(Math.abs(box.x+box.width/2-viewport.width/2)).toBeLessThan(3);
   await camera.click();
-  await expect(page.getByRole('combobox',{name:'Chọn chức năng văn phòng'})).toHaveValue('attendance');
+  await expect(page.getByRole('navigation',{name:'Chức năng văn phòng'}).getByRole('button',{name:'Chấm công',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(page.getByRole('button',{name:'Chấm công tháng PDF',exact:true})).toBeVisible();
   await bottom.getByRole('button',{name:'Tổng quan',exact:true}).click();
  }

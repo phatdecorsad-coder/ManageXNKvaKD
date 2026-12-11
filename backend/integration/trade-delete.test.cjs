@@ -30,7 +30,12 @@ test('draft deletion follows the order direction and protects linked records',as
 
   const used=await draft('PAYMENT','IMPORT');
   await db.payment.create({data:{reference:'DELETE-PAYMENT',orderId:used.id,date:new Date(),amountVnd:10}});
-  await assert.rejects(trade.deleteDraft(admin,used.id),{status:409});
+  assert.deepEqual(await trade.deletionPreview(admin,used.id),{dependencies:['1 khoản thanh toán'],archive:true});
+  await assert.rejects(trade.deletionPreview(trader,used.id),{status:403});
+  assert.deepEqual(await trade.deleteDraft(admin,used.id),{id:used.id,archived:true,dependencies:['1 khoản thanh toán']});
+  assert(!(await trade.listOrders(admin,'IMPORT')).some(order=>order.id===used.id));
+  assert((await trade.listOrders(admin,'IMPORT',1,'only')).some(order=>order.id===used.id&&order.archived));
+  assert((await trade.listOrders(admin,'IMPORT',1,'include')).some(order=>order.id===used.id&&order.archived));
   assert.equal(await db.payment.count({where:{orderId:used.id}}),1);
   const received=await draft('STOCK','IMPORT');
   const warehouse=await db.warehouse.create({data:{code:'DELETE-DRAFT',name:'Test warehouse'}});

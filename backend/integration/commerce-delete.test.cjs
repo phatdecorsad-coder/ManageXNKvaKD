@@ -84,9 +84,12 @@ test('module deletions enforce finance and trade permissions, ownership and acco
   await assert.rejects(logistics.deleteExpense(accountant,nextFee.id),{status:409});
   await assert.rejects(logistics.updateExpense(accountant,nextFee.id,feeInput),{status:409});
   await assert.rejects(logistics.saveTax(accountant,lineId,{customsValue:1000,dutyRate:0.1,otherTax:0,vatRate:0.1,nonDeductibleVat:0}),/Giá vốn đã khóa/);
-  await assert.rejects(logistics.deleteTax(admin,lineId),{status:409});
-  assert.equal(await db.importTax.count({where:{id:nextTax.id}}),1);
-  assert.equal(await db.logistics.count({where:{id:nextFee.id}}),1);
+  await assert.rejects(logistics.deleteTax(accountant,lineId),{status:409});
+  await logistics.deleteTax(admin,lineId);
+  await logistics.deleteExpense(admin,nextFee.id);
+  assert.equal(await db.importTax.count({where:{id:nextTax.id}}),0);
+  assert.equal(await db.logistics.count({where:{id:nextFee.id}}),0);
+  assert.equal((await db.stockMovement.findFirstOrThrow({where:{lineId}})).unitCost.toString(),'1100');
   assert.equal(await db.audit.count({where:{entityId:{in:[tax.id,fee.id,shipment.id,attachment.id]},action:{in:['DELETE','DELETE_LOGISTICS','DELETE_TAX']}}}),4);
  }finally{await db.$disconnect();}
 });

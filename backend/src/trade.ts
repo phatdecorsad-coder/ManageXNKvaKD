@@ -54,12 +54,15 @@ export class TradeService {
  const rows=input.map((v:unknown)=>{if(!v||typeof v!=='object'||Array.isArray(v))throw new BadRequestException('Invalid partner row');const b=v as Record<string,unknown>;const code=str(b.code,100),name=str(b.name,500),supplier=b.supplier===true,customer=b.customer===true;if(!supplier&&!customer)throw new BadRequestException('Select partner type');if(seen.has(code.toLowerCase()))throw new BadRequestException('Duplicate code: '+code);seen.add(code.toLowerCase());const email=opt(b.email);if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw new BadRequestException('Invalid email: '+code);return {code,name,supplier,customer,email,country:opt(b.country),phone:opt(b.phone,50),address:opt(b.address,500)};});
  return this.db.$transaction(async tx=>{let created=0;const skipped:string[]=[];for(const data of rows){const exists=await tx.partner.findFirst({where:{code:{equals:data.code,mode:'insensitive'}},select:{id:true}});if(exists){skipped.push(data.code);continue;}const result=await tx.partner.createMany({data:[data],skipDuplicates:true});if(!result.count){skipped.push(data.code);continue;}const p=await tx.partner.findUniqueOrThrow({where:{code:data.code}});await tx.audit.create({data:{userId:u.id,action:'IMPORT',entity:'Partner',entityId:p.id}});created++;}return {created,skipped};},{timeout:30000,isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
- async listOrders(token:string,direction:Direction,page=1) {
+ async listOrders(token:string,direction:Direction,page=1,archiveMode: "include"|"only"|"exclude"="exclude") {
  const u=await auth(this.db,token,'trade','read');
  this.checkDirection(u.role,direction);
+ if(archiveMode==='only'&&u.role!=='ADMIN')throw new ForbiddenException();
  if(!Number.isSafeInteger(page)||page<1||page>100000) throw new BadRequestException('Invalid page');
- const orders=await this.db.tradeOrder.findMany({where:{direction},orderBy:{createdAt:'desc'},skip:(page-1)*50,take:50,include:{partner:true,lines:{include:{product:true}}}});
- return orders.map(order=>this.withTotals(order));
+ const markers=await this.db.setting.findMany({where:{key:{startsWith:'deleted-order:'}},select:{key:true}});
+ const archived=new Set(markers.map(({key})=>key.slice('deleted-order:'.length)));
+ const orders=await this.db.tradeOrder.findMany({where:{direction,...(archiveMode==='only'?{id:{in:[...archived]}}:archiveMode==='exclude'&&archived.size?{id:{notIn:[...archived]}}:{})},orderBy:{createdAt:'desc'},skip:(page-1)*50,take:50,include:{partner:true,lines:{include:{product:true}}}});
+ return orders.map(order=>({...this.withTotals(order),archived:archived.has(order.id)}));
  }
  async quotation(token:string,id:string,input?:Record<string,unknown>){
   const actor=await auth(this.db,token,'trade','read');
@@ -198,26 +201,47 @@ export class TradeService {
    return result;
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
+ private async orderDeletion(tx:Prisma.TransactionClient,id:string){
+  const order=await tx.tradeOrder.findUnique({where:{id},select:{
+   code:true,direction:true,status:true,recognizedAt:true,
+   _count:{select:{logistics:true,shipments:true,payments:true,documents:true}},
+   lines:{select:{lockedUnitCost:true,tax:{select:{id:true}},movements:{select:{reference:true}}}},
+  }});
+  if(!order)throw new NotFoundException('Không tìm thấy đơn. Đơn có thể đã được xóa.');
+  const references=order.lines.flatMap(line=>line.movements.map(movement=>movement.reference));
+  const taxCount=order.lines.filter(line=>line.tax).length;
+  const dependencies=[
+   ...(references.length?[references.length+' phiếu kho ('+[...new Set(references)].slice(0,10).join(', ')+')']:[]),
+   ...(order.lines.some(line=>line.lockedUnitCost!==null)?['Giá vốn đã chốt']:[]),
+   ...(taxCount?[taxCount+' hồ sơ thuế NK']:[]),
+   ...(order._count.logistics?[order._count.logistics+' chi phí logistics']:[]),
+   ...(order._count.shipments?[order._count.shipments+' bản ghi vận chuyển']:[]),
+   ...(order._count.payments?[order._count.payments+' khoản thanh toán']:[]),
+   ...(order._count.documents?[order._count.documents+' chứng từ']:[]),
+  ];
+  return {order,dependencies,archive:dependencies.length>0||order.status!=='DRAFT'||!!order.recognizedAt};
+ }
+ async deletionPreview(token:string,id:string){
+  const user=await auth(this.db,token,'trade','write');
+  if(user.role!=='ADMIN')throw new ForbiddenException();
+  const {dependencies,archive}=await this.orderDeletion(this.db,id);
+  return {dependencies,archive};
+ }
  async deleteDraft(token:string,id:string) {
   const user=await auth(this.db,token,'trade','write');
   try {
    return await this.db.$transaction(async tx=>{
-    const order=await tx.tradeOrder.findUnique({where:{id},select:{
-     direction:true,status:true,recognizedAt:true,
-     _count:{select:{logistics:true,shipments:true,payments:true,documents:true}},
-    }});
-    if(!order) throw new NotFoundException('Không tìm thấy đơn. Đơn có thể đã được xóa.');
+    const {order,dependencies,archive}=await this.orderDeletion(tx,id);
     this.checkDirection(user.role,order.direction);
-    if(order.status!=='DRAFT'||order.recognizedAt) {
-     throw new ConflictException('Chỉ được xóa đơn đang ở trạng thái nháp.');
+    const key='deleted-order:'+id;
+    if(archive){
+     if(user.role!=='ADMIN')throw new ConflictException(dependencies.length?'Đơn đang liên kết: '+dependencies.join(', '):'Chỉ được xóa đơn đang ở trạng thái nháp.');
+     const value={code:order.code,deletedAt:new Date().toISOString(),dependencies};
+     await tx.setting.upsert({where:{key},create:{key,value},update:{value}});
+     await tx.audit.create({data:{userId:user.id,action:'ARCHIVE_ORDER',entity:'TradeOrder',entityId:id}});
+     return {id,archived:true,dependencies};
     }
-    const linkedLine=await tx.orderLine.findFirst({
-     where:{orderId:id,OR:[{tax:{isNot:null}},{movements:{some:{}}},{lockedUnitCost:{not:null}}]},
-     select:{id:true},
-    });
-    if(linkedLine||Object.values(order._count).some(count=>count>0)) {
-     throw new ConflictException('Đơn đã có phiếu kho, giá vốn, thuế hải quan, logistics, vận chuyển, thanh toán hoặc chứng từ.');
-    }
+    await tx.setting.deleteMany({where:{key}});
     await tx.orderLine.deleteMany({where:{orderId:id}});
     await tx.setting.deleteMany({where:{key:'order-quotation:'+id}});
     await tx.tradeOrder.delete({where:{id}});
