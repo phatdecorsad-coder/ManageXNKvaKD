@@ -51,7 +51,7 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  }
  await openOffice(page);
  const officeNav=page.getByRole('navigation',{name:'Chức năng văn phòng'});
- await officeNav.getByRole('button',{name:'Chấm công',exact:true}).click();
+ await officeNav.getByRole('link',{name:'Chấm công',exact:true}).click();
  await page.getByRole('combobox',{name:'Phòng ban',exact:true}).selectOption(department.id);
  await page.getByLabel('Tháng',{exact:true}).fill(month);
  await page.getByRole('button',{name:'Sửa chấm công',exact:true}).click();
@@ -69,7 +69,7 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  await page.context().setGeolocation({latitude:10.8,longitude:106.7,accuracy:10});
  const employeePage=await page.context().newPage();
  await openOffice(employeePage,employeeEmail);
- await employeePage.getByRole('navigation',{name:'Chức năng văn phòng'}).getByRole('button',{name:'Chấm công',exact:true}).click();
+ await employeePage.getByRole('navigation',{name:'Chức năng văn phòng'}).getByRole('link',{name:'Chấm công',exact:true}).click();
  await employeePage.getByRole('button',{name:'Chấm công bằng camera',exact:true}).click();
  await expect(employeePage.getByText(/Đã lấy GPS.*Ngoài lịch/)).toBeVisible();
  await employeePage.getByRole('button',{name:'Xem bảng chấm công'}).click();
@@ -119,7 +119,8 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  await attendancePage.getByLabel('Tháng chấm công').fill(month);
  await expect(attendancePage.getByRole('heading',{name:/Nguyễn Thị Mai/})).toBeVisible();
  await attendancePage.close();
- await officeNav.getByRole('button',{name:'Phòng ban và nhân viên',exact:true}).click();
+ await page.getByRole('link',{name:/Quản lý văn phòng/}).click();
+ await officeNav.getByRole('link',{name:'Phòng ban và nhân viên',exact:true}).click();
  await page.getByRole('combobox',{name:'Phòng ban',exact:true}).selectOption(department.id);
  await page.getByRole('button',{name:'Nguyễn Thị Mai',exact:true}).click();
  const profileDialog=page.getByRole('dialog',{name:'Nguyễn Thị Mai'});
@@ -127,7 +128,8 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  await profileDialog.getByRole('button',{name:'Phóng to ảnh đại diện'}).click();
  await expect(profileDialog.getByRole('button',{name:'Thu nhỏ ảnh đại diện'})).toBeVisible();
  await profileDialog.getByRole('button',{name:'Đóng',exact:true}).click();
- await officeNav.getByRole('button',{name:'Chấm công',exact:true}).click();
+ await page.getByRole('link',{name:/Quản lý văn phòng/}).click();
+ await officeNav.getByRole('link',{name:'Chấm công',exact:true}).click();
  await page.getByLabel('Tháng',{exact:true}).fill(month);
  await employeePage.getByRole('button',{name:'Giấy tờ công ty',exact:true}).click();
  await expect(employeePage.getByRole('link',{name:'Hồ sơ '+runId})).toHaveAttribute('href','https://example.invalid/company');
@@ -137,7 +139,8 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  for(const extension of ['xlsx','docx','pdf']){
   await download(page.getByRole('button',{name:'Xuất phiếu chấm công '+extension.toUpperCase()}),extension);
  }
- await officeNav.getByRole('button',{name:'Tiền lương',exact:true}).click();
+ await page.getByRole('link',{name:/Quản lý văn phòng/}).click();
+ await officeNav.getByRole('link',{name:'Tiền lương',exact:true}).click();
  await page.getByLabel('Kỳ lương',{exact:true}).fill(month);
  for(const extension of ['xlsx','pdf']){
   await download(page.getByRole('button',{name:'Phiếu tạm tính '+extension.toUpperCase(),exact:true}),extension);
@@ -152,12 +155,13 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  const accountingPage=await page.context().newPage();
  await openOffice(accountingPage,accountantEmail);
  const accountingNav=accountingPage.getByRole('navigation',{name:'Chức năng văn phòng'});
- await accountingNav.getByRole('button',{name:'Chấm công',exact:true}).click();
+ await accountingNav.getByRole('link',{name:'Chấm công',exact:true}).click();
  await accountingPage.getByLabel('Tháng báo cáo').fill(month);
  await accountingPage.getByRole('button',{name:'Xem tất cả',exact:true}).click();
  await expect(accountingPage.getByRole('region',{name:'Dữ liệu toàn công ty'})).toBeVisible();
  await download(accountingPage.getByRole('button',{name:'Chấm công tháng XLSX',exact:true}),'xlsx',accountingPage);
- await accountingNav.getByRole('button',{name:'Tiền lương',exact:true}).click();
+ await accountingPage.getByRole('link',{name:/Quản lý văn phòng/}).click();
+ await accountingNav.getByRole('link',{name:'Tiền lương',exact:true}).click();
  await accountingPage.getByLabel('Năm báo cáo').fill(month.slice(0,4));
  await accountingPage.getByRole('button',{name:'Xem tất cả theo năm',exact:true}).click();
  await expect(accountingPage.getByRole('region',{name:'Dữ liệu toàn công ty'})).toBeVisible();
