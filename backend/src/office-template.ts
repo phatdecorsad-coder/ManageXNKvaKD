@@ -8,16 +8,29 @@ type Slot={field:Field;write:(value:string|number)=>void};
 const elements=(n:any,ns:string,tag:string):any[]=>Array.from(n.getElementsByTagNameNS(ns,tag));
 function parse(s:string){if(/<!DOCTYPE|<!ENTITY/i.test(s))throw new Error('XML không an toàn');return new DOMParser({onError:(level)=>{if(level!=='warning')throw new Error('XML không hợp lệ')}}).parseFromString(s,'application/xml')}
 function attr(n:any,ns:string,k:string){return n?.getAttributeNS(ns,k)||''}
+export const quotationTemplateLimit=50*1024*1024;
 const markerPattern=/^\{\{([\p{L}\p{N}_ .-]{1,64})\}\}$/u;
 async function inspect(data:Buffer,format:string,quote=false){
- if(data.length>1048576||data.length<4||data.readUInt32LE(0)!==0x04034b50)throw new Error('Tệp Office không hợp lệ hoặc vượt 1 MiB');
+ const limit=quote?quotationTemplateLimit:1048576;
+ if(data.length>limit||data.length<4||data.readUInt32LE(0)!==0x04034b50)throw new Error('Tệp Office không hợp lệ hoặc vượt '+(quote?'50':'1')+' MiB');
  if(format!=='docx'&&format!=='xlsx')throw new Error('Định dạng không hỗ trợ');
  // Bound declared expanded size before inflating. Reject ZIP64, encrypted entries and malformed central directory.
  let end=-1;for(let i=data.length-22;i>=Math.max(0,data.length-65557);i--)if(data.readUInt32LE(i)===0x06054b50&&i+22+data.readUInt16LE(i+20)===data.length){end=i;break}
  if(end<0||data.readUInt16LE(end+4)||data.readUInt16LE(end+6))throw new Error('ZIP không hợp lệ');
- const count=data.readUInt16LE(end+10),size=data.readUInt32LE(end+12);let p=data.readUInt32LE(end+16),total=0;
- if(count>500||p+size!==end)throw new Error('ZIP vượt giới hạn');
- for(let i=0;i<count;i++){if(p+46>end||data.readUInt32LE(p)!==0x02014b50||data.readUInt16LE(p+8)&1)throw new Error('ZIP không hỗ trợ');total+=data.readUInt32LE(p+24);if(total>16*1024*1024)throw new Error('Tệp giải nén vượt giới hạn');p+=46+data.readUInt16LE(p+28)+data.readUInt16LE(p+30)+data.readUInt16LE(p+32)}
+ const count=data.readUInt16LE(end+10),size=data.readUInt32LE(end+12);let p=data.readUInt32LE(end+16),total=0,xmlTotal=0;
+ if(count>(quote?2000:500)||p+size!==end)throw new Error('ZIP vượt giới hạn');
+ for(let i=0;i<count;i++){
+  if(p+46>end||data.readUInt32LE(p)!==0x02014b50||data.readUInt16LE(p+8)&1)throw new Error('ZIP không hỗ trợ');
+  const expanded=data.readUInt32LE(p+24),nameLength=data.readUInt16LE(p+28),nameStart=p+46;
+  if(nameStart+nameLength>end)throw new Error('ZIP không hợp lệ');
+  total+=expanded;
+  if(total>(quote?128:16)*1024*1024)throw new Error('Tệp giải nén vượt giới hạn');
+  if(quote&&/\.xml$/i.test(data.toString('utf8',nameStart,nameStart+nameLength))){
+   xmlTotal+=expanded;
+   if(xmlTotal>16*1024*1024)throw new Error('Nội dung XML của mẫu vượt giới hạn');
+  }
+  p=nameStart+nameLength+data.readUInt16LE(p+30)+data.readUInt16LE(p+32);
+ }
  if(p!==end)throw new Error('ZIP không hợp lệ');
  const zip=await JSZip.loadAsync(data);const paths=Object.keys(zip.files);
  if(paths.some(p=>/vbaProject|activeX|embeddings|externalLinks/i.test(p)))throw new Error('Không hỗ trợ macro, đối tượng nhúng hoặc liên kết ngoài');

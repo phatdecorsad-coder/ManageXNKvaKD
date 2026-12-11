@@ -1,6 +1,6 @@
 # Trợ lý mẫu báo giá
 
-Trong báo giá đơn bán, quản trị viên mở **Trợ lý mẫu báo giá**, tải DOCX hoặc XLSX tối đa 1 MiB, duyệt dữ liệu theo từng vị trí rồi tải tệp. Dữ liệu lấy từ báo giá đã lưu và số tiền tính từ đơn hàng.
+Trong báo giá đơn bán, quản trị viên mở **Trợ lý mẫu báo giá**, tải DOCX hoặc XLSX tối đa 50 MiB, duyệt dữ liệu theo từng vị trí rồi tải tệp. Dữ liệu lấy từ báo giá đã lưu và số tiền tính từ đơn hàng.
 
 Đặt các mã như `{{code}}`, `{{customer}}`, `{{payable}}`, `{{item1Name}}` hoặc `{{item1Quantity}}` trong ô Excel hoặc đoạn Word. Có thể dùng dấu chấm đã bôi vàng. Mỗi dòng hàng cần một vị trí tương ứng trong mẫu. Tạo hai mẫu riêng để xuất Word và Excel. Trợ lý điền vào các vị trí đã đánh dấu và giữ lại tài nguyên, bố cục và công thức trong tệp gốc. Độ dài nội dung có thể làm thay đổi cách Word xuống dòng hoặc phân trang.
 

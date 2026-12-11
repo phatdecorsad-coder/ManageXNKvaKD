@@ -124,6 +124,7 @@ test('order tax and charges appear in the order, quote and Excel', async ({page,
  await page.getByRole('button',{name:'Lưu tài chính'}).click();
  await expect(page.getByText('1.100 đ',{exact:true}).first()).toBeVisible();
  await actions.click();
+ await expect(page.getByRole('button',{name:'Đóng thông báo thao tác'})).toBeHidden({timeout:7000});
  const orderPopupPromise=page.waitForEvent('popup');
  await page.getByRole('button',{name:'In đơn / PDF',exact:true}).click();
  const orderPopup=await orderPopupPromise;
@@ -301,6 +302,8 @@ test('admin edits a quotation and exports the original workbook layout',async({p
  await expect(popup.getByText('Nhân viên kiểm thử',{exact:true})).toBeVisible();
  await popup.evaluate(()=>document.fonts.ready.then(()=>true));
  await expect(popup.locator('body')).toHaveCSS('font-family',/Times New Roman.*Liberation Serif/);
+ await expect(popup.locator('.items tbody tr').first().locator('td').last()).toHaveCSS('white-space','nowrap');
+ await expect(popup.locator('.money tr').last().locator('td')).toHaveText('3.564.000 đ');
  const pdf=await popup.pdf({preferCSSPageSize:true,printBackground:true});
  expect(pdf.subarray(0,5).toString()).toBe('%PDF-');
  await popup.close();

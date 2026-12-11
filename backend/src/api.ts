@@ -1,8 +1,9 @@
+import type {IncomingMessage} from 'node:http';
 import {maintenanceDefaults,validateMaintenance} from './office-maintenance';
 import {OfficeService} from './office';
-import {analyzeQuotationTemplate,generateQuotationTemplate} from './quotation-template';
+import {analyzeQuotationTemplate,generateQuotationTemplate,readQuotationTemplateUpload} from './quotation-template';
 import {PeriodService} from './period';
-import { Controller, Get, Post, Put, Delete, Body, Param, Query, Headers, ForbiddenException, UnauthorizedException, BadRequestException, HttpException, Ip } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, Query, Headers, ForbiddenException, UnauthorizedException, BadRequestException, HttpException, Ip, Req, StreamableFile, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaClient, Direction } from '@prisma/client';
 import { issueSession, verifyPassword, sessionClaims } from './auth';
 import { CatalogService } from './catalog';
@@ -22,11 +23,11 @@ const office=new OfficeService(database);
 function token(h:string|undefined){if(!h?.startsWith('Bearer '))throw new UnauthorizedException();return h.slice(7);}
 const attempts=new Map<string,{count:number;until:number}>();
 function limit(key:string,max:number){const now=Date.now();for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k);if(attempts.size>=10000&&!attempts.has(key))throw new HttpException('Too many requests',429);const v=attempts.get(key)??{count:0,until:now+15*60*1000};if(v.count>=max)throw new HttpException('Too many attempts',429);v.count++;attempts.set(key,v);}
-async function quotationTemplateAccess(h:string|undefined,limitAI=false){
+let quotationUploadBusy=false;
+async function quotationTemplateAccess(h:string|undefined){
  const t=await checkedToken(h),userId=sessionClaims(t)!.id;
  const user=await database.user.findUnique({where:{id:userId},select:{role:true}});
  if(user?.role!=='ADMIN')throw new ForbiddenException();
- if(limitAI)limit('quotation-ai:'+userId,20);
  return t;
 }
 async function checkedModule(h:string|undefined,module:string){const t=await checkedToken(h);const claims=sessionClaims(t)!;const u=await database.user.findUniqueOrThrow({where:{id:claims.id},select:{role:true}});if(u.role!=='ADMIN'){const row=await database.setting.findUnique({where:{key:'module-restrictions:'+claims.id}});const policy=row?.value as Record<string,unknown>|undefined;if(policy?.[module]===false)throw new ForbiddenException('Module bị giới hạn');}return t;}
@@ -163,13 +164,27 @@ export class ApiController {
  @Post('partners') async createPartner(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return trade.savePartner(await checkedToken(h),b);}
  @Put('partners/:id') async updatePartner(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.savePartner(await checkedToken(h),b,id);}
  @Get('orders/:id/quotation') async quotation(@Headers('authorization') h:string,@Param('id') id:string){return trade.quotation(await checkedToken(h),id);}
- @Post('orders/:id/quotation-template/analyze') async quotationTemplateAnalysis(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Record<string,unknown>){
-  const t=await quotationTemplateAccess(h,input?.useAI===true);
-  return analyzeQuotationTemplate(input??{},await trade.quotation(t,id));
- }
- @Post('orders/:id/quotation-template/generate') async quotationTemplateGenerate(@Headers('authorization') h:string,@Param('id') id:string,@Body() input:Record<string,unknown>){
+ @Post('orders/:id/quotation-template/analyze') async quotationTemplateAnalysis(@Headers('authorization') h:string,@Param('id') id:string,@Body() body:Record<string,unknown>,@Req() req:IncomingMessage){
   const t=await quotationTemplateAccess(h);
-  return generateQuotationTemplate(input??{},await trade.quotation(t,id));
+  return this.withQuotationUpload(req,body,async input=>{
+   if(input.useAI===true)limit('quotation-ai:'+sessionClaims(t)!.id,20);
+   return analyzeQuotationTemplate(input,await trade.quotation(t,id));
+  });
+ }
+ @Post('orders/:id/quotation-template/generate') async quotationTemplateGenerate(@Headers('authorization') h:string,@Param('id') id:string,@Body() body:Record<string,unknown>,@Req() req:IncomingMessage){
+  const t=await quotationTemplateAccess(h);
+  return this.withQuotationUpload(req,body,async (input,binary)=>{
+   const result=await generateQuotationTemplate(input,await trade.quotation(t,id),binary);
+   return Buffer.isBuffer(result.data)?new StreamableFile(result.data,{disposition:'attachment; filename="quotation.'+result.format+'"'}):result;
+  });
+ }
+ private async withQuotationUpload<T>(req:IncomingMessage,body:Record<string,unknown>,run:(input:Record<string,unknown>,binary:boolean)=>Promise<T>){
+  const binary=req.headers['content-type']==='application/octet-stream';
+  if(!binary)return run(body??{},false);
+  if(quotationUploadBusy)throw new ServiceUnavailableException('Đang xử lý mẫu báo giá khác. Vui lòng thử lại sau.');
+  quotationUploadBusy=true;
+  try{return await run(await readQuotationTemplateUpload(req,req.headers['content-length']),true);}
+  finally{quotationUploadBusy=false;}
  }
  @Put('orders/:id/quotation') async saveQuotation(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.quotation(await checkedToken(h),id,b??{});}
  @Get('orders') async orders(@Headers('authorization') h:string,@Query('direction') d:Direction,@Query('page') p='1',@Query('includeArchived') archived?:string){return trade.listOrders(await checkedToken(h),d,Number(p),archived==='1'?'include':archived==='only'?'only':'exclude');}

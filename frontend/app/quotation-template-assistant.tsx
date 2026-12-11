@@ -4,25 +4,19 @@ import {request} from './api-client';
 import {save} from './export-data';
 
 type Format='docx'|'xlsx';
-type Template={format:Format;data:string};
+type Template={format:Format;file:File};
+const templateLimit=50*1024*1024;
 type Analysis={
  slots:{key:string;locator:string;marker?:string;hint?:string;suggested:string}[];
  options:{key:string;label:string}[];
  aiStatus:'ready'|'used'|'unavailable'|'failed';
  pdfEnabled:boolean;
 };
-const mime={
- docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
- xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
- pdf:'application/pdf',
-};
-function contents(file:File){
- return new Promise<string>((resolve,reject)=>{
-  const reader=new FileReader();
-  reader.onload=()=>resolve(String(reader.result).split(',')[1]??'');
-  reader.onerror=()=>reject(new Error('Không đọc được tệp mẫu.'));
-  reader.readAsDataURL(file);
- });
+function upload(template:Template,fields:Record<string,unknown>={}){
+ const metadata=new TextEncoder().encode(JSON.stringify({format:template.format,...fields}));
+ const prefix=new DataView(new ArrayBuffer(4));
+ prefix.setUint32(0,metadata.byteLength);
+ return new Blob([prefix.buffer,metadata,template.file],{type:'application/octet-stream'});
 }
 
 export default function QuotationTemplateAssistant({id,token,code}:{id:string;token:string;code:string}){
@@ -35,9 +29,9 @@ export default function QuotationTemplateAssistant({id,token,code}:{id:string;to
   setTemplate(null);setAnalysis(null);setMapping({});setError('');setBusy(true);
   try{
    const format=file.name.split('.').pop()?.toLowerCase();
-   if((format!=='docx'&&format!=='xlsx')||file.size>1048576)throw new Error('Chọn mẫu DOCX hoặc XLSX tối đa 1 MiB.');
-   const input={format,data:await contents(file)} as Template;
-   const result=await request<Analysis>(path+'analyze',token,input,'POST',true);
+   if((format!=='docx'&&format!=='xlsx')||file.size>templateLimit)throw new Error('Chọn mẫu DOCX hoặc XLSX tối đa 50 MiB.');
+   const input:Template={format,file};
+   const result=await request<Analysis>(path+'analyze',token,upload(input),'POST',true);
    setTemplate(input);setAnalysis(result);
    setMapping(Object.fromEntries(result.slots.filter(slot=>slot.suggested).map(slot=>[slot.key,slot.suggested])));
   }catch(error){setError(error instanceof Error?error.message:'Không nhận diện được mẫu.');}
@@ -47,7 +41,7 @@ export default function QuotationTemplateAssistant({id,token,code}:{id:string;to
   if(!template)return;
   setBusy(true);setError('');
   try{
-   const result=await request<Analysis>(path+'analyze',token,{...template,useAI:true},'POST',true);
+   const result=await request<Analysis>(path+'analyze',token,upload(template,{useAI:true}),'POST',true);
    setAnalysis(result);
    setMapping(current=>({...Object.fromEntries(result.slots.filter(slot=>slot.suggested).map(slot=>[slot.key,slot.suggested])),...current}));
   }catch(error){setError(error instanceof Error?error.message:'Không nhận diện được mẫu.');}
@@ -57,16 +51,15 @@ export default function QuotationTemplateAssistant({id,token,code}:{id:string;to
   if(!template)return;
   setBusy(true);setError('');
   try{
-   const result=await request<{format:Format|'pdf';data:string}>(path+'generate',token,{...template,mappings:mapping,output},'POST',true);
-   const bytes=Uint8Array.from(atob(result.data),character=>character.charCodeAt(0));
-   save('Bao-gia-'+code.replace(/[^\p{L}\p{N}._-]/gu,'_')+'.'+result.format,new Blob([bytes],{type:mime[result.format]}));
+   const file=await request<Blob>(path+'generate',token,upload(template,{mappings:mapping,output}),'POST',true,'blob');
+   save('Bao-gia-'+code.replace(/[^\p{L}\p{N}._-]/gu,'_')+'.'+output,file);
   }catch(error){setError(error instanceof Error?error.message:'Không thể xuất báo giá.');}
   finally{setBusy(false);}
  }
  const canExport=!!analysis&&analysis.slots.every(slot=>Object.hasOwn(mapping,slot.key));
  return <details className="panel">
   <summary>Trợ lý mẫu báo giá</summary>
-  <p>Tải mẫu Word hoặc Excel. Đặt mã như {'{{customer}}'}, {'{{payable}}'} hoặc {'{{item1Name}}'} vào một ô Excel hoặc đoạn Word. Trợ lý cũng đọc vùng dấu chấm bôi vàng. Tệp xuất dùng dữ liệu báo giá đã lưu.</p>
+  <p>Tải mẫu Word hoặc Excel tối đa 50 MiB. Đặt mã như {'{{customer}}'}, {'{{payable}}'} hoặc {'{{item1Name}}'} vào một ô Excel hoặc đoạn Word. Trợ lý cũng đọc vùng dấu chấm bôi vàng. Tệp xuất dùng dữ liệu báo giá đã lưu.</p>
   <label>Tệp mẫu báo giá<input type="file" accept=".docx,.xlsx" disabled={busy} onChange={event=>{
    const file=event.currentTarget.files?.[0];event.currentTarget.value='';if(file)void inspect(file);
   }}/></label>
