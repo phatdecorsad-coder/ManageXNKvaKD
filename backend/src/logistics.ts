@@ -62,7 +62,7 @@ export class LogisticsService {
    const fee=await tx.logistics.findUnique({where:{id},include:{order:{select:{status:true,direction:true}}}});
    if(!fee||['DOMESTIC','DOMESTIC_PURCHASE'].includes(fee.order.direction)) throw new NotFoundException('Không tìm thấy chi phí logistics.');
    await periodGuard(tx,monthOf(fee.date));
-   await this.assertCostEditable(tx,fee.orderId,fee.order.status);
+   if(user.role!=='ADMIN')await this.assertCostEditable(tx,fee.orderId,fee.order.status);
    await tx.logistics.delete({where:{id}});
    await tx.audit.create({data:{userId:user.id,action:'DELETE_LOGISTICS',entity:'Logistics',entityId:id}});
    return {id};
@@ -76,7 +76,7 @@ export class LogisticsService {
    }}});
    if(!tax||tax.line.order.direction!=='IMPORT') throw new NotFoundException('Không tìm thấy thuế nhập khẩu của dòng hàng.');
    await periodGuard(tx,monthOf(new Date()));
-   await this.assertCostEditable(tx,tax.line.orderId,tax.line.order.status);
+   if(user.role!=='ADMIN')await this.assertCostEditable(tx,tax.line.orderId,tax.line.order.status);
    await tx.importTax.delete({where:{lineId}});
    await tx.audit.create({data:{userId:user.id,action:'DELETE_TAX',entity:'ImportTax',entityId:tax.id}});
    return {id:tax.id};

@@ -315,7 +315,14 @@ export class OfficeService{
   });
  }
  async supplementAttendance(token:string,b:Record<string,unknown>){
-  const user=await this.actor(token),membershipId=field(b.membershipId),reason=field(b.reason,1000);
+  const user=await this.actor(token);
+  return this.db.$transaction(async tx=>{
+   await fence(tx);
+   return this.supplement(tx,user,b);
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
+ private async supplement(tx:Prisma.TransactionClient,user:{id:string;role:string},b:Record<string,unknown>){
+  const membershipId=field(b.membershipId),reason=field(b.reason,1000);
   const actualIn=new Date(field(b.actualIn)),actualOut=new Date(field(b.actualOut)),breakMinutes=b.breakMinutes;
   if(!Number.isFinite(+actualIn)||!Number.isFinite(+actualOut)||actualOut>new Date()||typeof breakMinutes!=='number')
    throw new BadRequestException('Thời gian không hợp lệ');
@@ -324,8 +331,6 @@ export class OfficeService{
   if(overtime)paidMinutes=this.payableOvertime(actualIn,actualOut,breakMinutes);
   else try{paidMinutes=attendanceMinutes(actualIn,actualOut,breakMinutes)}
   catch{throw new BadRequestException('Khoảng công không hợp lệ')}
-  return this.db.$transaction(async tx=>{
-   await fence(tx);
    const member=await tx.officeMembership.findUnique({where:{id:membershipId},include:{user:{select:{active:true}}}});
    if(!member?.approved||!member.user.active)throw new ForbiddenException();
    await this.scope(tx,user,member.departmentId,!overtime||member.userId!==user.id);
@@ -338,7 +343,59 @@ export class OfficeService{
    const row=await tx.officeAttendance.create({data:{membershipId,actualIn,actualOut,breakMinutes,paidMinutes,overtimeRate,status:'PENDING',reason}});
    await tx.audit.create({data:{userId:user.id,action:overtime?'SUBMIT_OVERTIME':'SUPPLEMENT',entity:'OfficeAttendance',entityId:row.id}});
    return row;
-  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
+ async importAttendance(token:string,departmentId:string,input:Record<string,unknown>){
+  const user=await this.actor(token),rows=input.rows;
+  if(!Array.isArray(rows)||rows.length<1||rows.length>100)
+   throw new BadRequestException('Nhập từ 1 đến 100 dòng chấm công.');
+  return this.db.$transaction(async tx=>{
+   await fence(tx);
+   await this.scope(tx,user,departmentId,true);
+   for(const [index,value] of rows.entries()){
+    try{
+     if(!value||typeof value!=='object'||Array.isArray(value))throw new BadRequestException('Dòng không hợp lệ.');
+     const row=value as Record<string,unknown>;
+     const employeeCode=field(row.employeeCode,80);
+     const member=await tx.officeMembership.findUnique({where:{departmentId_employeeCode:{departmentId,employeeCode}},select:{id:true}});
+     if(!member)throw new BadRequestException('Mã nhân viên không có trong phòng ban đã chọn.');
+     const timestamp=(raw:unknown)=>{
+      const text=field(raw,16),day=validDay(text.slice(0,10));
+      const time=text.slice(11);
+      if(text[10]!==' '||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))
+       throw new BadRequestException('Giờ phải theo mẫu YYYY-MM-DD HH:mm.');
+      return day+'T'+time+':00+07:00';
+     };
+     if(!Number.isSafeInteger(row.breakMinutes)||Number(row.breakMinutes)<0)throw new BadRequestException('Phút nghỉ phải là số nguyên từ 0 trở lên.');
+     await this.supplement(tx,user,{
+      membershipId:member.id,reason:row.reason,actualIn:timestamp(row.actualIn),
+      actualOut:timestamp(row.actualOut),breakMinutes:row.breakMinutes,
+     });
+    }catch(error){
+     if(error instanceof BadRequestException||error instanceof ForbiddenException)
+      throw new BadRequestException('Bản ghi '+(index+1)+': '+(error instanceof ForbiddenException?'Nhân viên chưa được duyệt hoặc tài khoản đã khóa.':error.message));
+     throw error;
+    }
+   }
+   return {imported:rows.length};
+  },{timeout:30000,isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
+ async moduleImages(token:string){
+  await this.actor(token);
+  const rows=await this.db.setting.findMany({where:{key:{startsWith:'office-module-image:'}},select:{key:true,value:true}});
+  return Object.fromEntries(rows.filter(row=>typeof row.value==='string').map(row=>[row.key.slice('office-module-image:'.length),row.value]));
+ }
+ async saveModuleImage(token:string,module:string,input:Record<string,unknown>){
+  const user=await this.actor(token);
+  if(user.role!=='ADMIN')throw new ForbiddenException();
+  if(!['people','schedule','attendance','payroll','bank','tasks','plans','documents','maintenance'].includes(module))
+   throw new BadRequestException('Phân hệ không hợp lệ.');
+  const image=profileAvatar(input.image),key='office-module-image:'+module;
+  await this.db.$transaction(async tx=>{
+   if(image)await tx.setting.upsert({where:{key},create:{key,value:image},update:{value:image}});
+   else await tx.setting.deleteMany({where:{key}});
+   await tx.audit.create({data:{userId:user.id,action:'SAVE_MODULE_IMAGE',entity:'Setting',entityId:key}});
+  });
+  return {image};
  }
  async attendanceHistory(token:string,id:string){const u=await this.actor(token),a=await this.db.officeAttendance.findUnique({where:{id},include:{membership:true}});if(!a)throw new ForbiddenException();const own=await this.scope(this.db,u,a.membership.departmentId);if(u.role!=='ADMIN'&&!own?.manager&&a.membership.userId!==u.id)throw new ForbiddenException();const audits=await this.db.audit.findMany({where:{entity:'OfficeAttendance',entityId:id},orderBy:{createdAt:'desc'},take:100});const keys=audits.map(x=>'office-edit-history:'+x.id);const details=await this.db.setting.findMany({where:{key:{in:[...keys,'office-attendance-review:'+id,'office-edit-grant:'+id]}}});return {audits,details}}
 

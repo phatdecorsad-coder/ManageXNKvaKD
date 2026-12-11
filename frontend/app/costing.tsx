@@ -32,11 +32,12 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
  const logistics=mode==='Logistics',taxMode=mode==='Thuế NK';
  const order=orders.find(o=>o.id===id);
  const write=['ADMIN','ACCOUNTANT'].includes(role);
+ const canDelete=role==='ADMIN';
  const canEdit=write&&(order?.status==='DRAFT'||order?.status==='TRANSIT');
 
  useEffect(()=>{
   let current=true;
-  request<Order[]>('orders?direction='+direction+'&page='+page,token)
+  request<Order[]>('orders?includeArchived=1&direction='+direction+'&page='+page,token)
    .then(rows=>{if(current)setOrders(rows)}).catch(e=>{if(current)setError(message(e))});
   return()=>{current=false};
  },[token,direction,page]);
@@ -76,7 +77,8 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
   finally{setBusy(false)}
  }
  function remove(path:string,label:string){
-  if(busy||!window.confirm('Xóa '+label+'?'))return;
+  const warning=canDelete?' Giá vốn dự kiến sẽ thay đổi. Giá vốn đã ghi trên phiếu kho vẫn được giữ.':'';
+  if(busy||!window.confirm('Xóa '+label+'?'+warning))return;
   void mutate(async()=>{
    await request(path,token,undefined,'DELETE',true);
    if(path==='logistics/'+feeId){setFeeId('');setFee(emptyFee)}
@@ -131,12 +133,12 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
     <button disabled={busy}>Lưu chi phí</button>
     <button type="button" disabled={busy} onClick={()=>setFeeOpen(false)}>Hủy</button>
    </form></CatalogDialog>}
-   <table><thead><tr><th>Ngày</th><th>Nội dung</th><th>Chi phí VNĐ</th>{canEdit&&<th>Thao tác</th>}</tr></thead>
+   <table><thead><tr><th>Ngày</th><th>Nội dung</th><th>Chi phí VNĐ</th>{(canEdit||canDelete)&&<th>Thao tác</th>}</tr></thead>
     <tbody>{fees.map(f=><tr key={f.id}>
      <td>{new Date(f.date).toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})}</td>
      <td>{f.description}</td><td>{fmt(f.amountVnd)}</td>
-     {canEdit&&<td>
-      <button type="button" disabled={busy} onClick={()=>editFee(f)}>Sửa chi phí</button>{' '}
+     {(canEdit||canDelete)&&<td>
+      {canEdit&&<button type="button" disabled={busy} onClick={()=>editFee(f)}>Sửa chi phí</button>}{' '}
       <button type="button" disabled={busy} onClick={()=>remove('logistics/'+f.id,'chi phí logistics '+f.description)}>Xóa chi phí</button>
      </td>}
     </tr>)}</tbody>
@@ -144,13 +146,13 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
   </>}
   {id&&!logistics&&<>
    <div className="table-scroll"><table><thead><tr>
-    {columns.map(t=><th key={t}>{t}</th>)}{taxMode&&canEdit&&<th>Thao tác</th>}
+    {columns.map(t=><th key={t}>{t}</th>)}{taxMode&&(canEdit||canDelete)&&<th>Thao tác</th>}
    </tr></thead><tbody>
     {costs.map(row=><tr key={row.lineId}><td>{name(row.lineId)}</td>
      {[row.quantity,row.goods,row.logistics,row.tax?.duty,row.tax?.vat,row.tax?.costTax,row.landed.total,row.landed.unitCost].map((v,i)=><td key={i}>{fmt(v,i===0||i===7?4:2)}</td>)}
      <td>{row.tax?'Đã nhập':'Chưa nhập'}</td>
-     {canEdit&&taxMode&&<td>
-      <button type="button" disabled={busy} onClick={()=>editTax(row)}>{row.tax?'Sửa thuế':'Nhập thuế'}</button>{' '}
+     {(canEdit||canDelete)&&taxMode&&<td>
+      {canEdit&&<button type="button" disabled={busy} onClick={()=>editTax(row)}>{row.tax?'Sửa thuế':'Nhập thuế'}</button>}{' '}
       {row.tax&&<button type="button" disabled={busy} onClick={()=>remove('import-tax/'+row.lineId,'thuế nhập khẩu của '+name(row.lineId))}>Xóa thuế</button>}
      </td>}
     </tr>)}

@@ -86,6 +86,9 @@ export class ApiController {
 
  @Get('office/departments/:id/overtime-rate') async officeOvertimeRate(@Headers('authorization') h:string,@Param('id') id:string){return office.overtimePolicy(await checkedModule(h,'attendance'),id);}
  @Put('office/departments/:id/overtime-rate') async officeSetOvertimeRate(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.overtimePolicy(await checkedModule(h,'attendance'),id,b??{});}
+ @Post('office/departments/:id/attendance/import') async officeAttendanceImport(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.importAttendance(await checkedModule(h,'attendance'),id,b??{});}
+ @Get('office/module-images') async officeModuleImages(@Headers('authorization') h:string){return office.moduleImages(await checkedToken(h));}
+ @Put('office/module-images/:module') async officeSaveModuleImage(@Headers('authorization') h:string,@Param('module') module:string,@Body() b:Record<string,unknown>){return office.saveModuleImage(await checkedToken(h),module,b??{});}
  @Post('office/attendance/supplement') async officeSupplement(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.supplementAttendance(await checkedModule(h,'attendance'),b);}
  @Get('office/attendance/:id/history') async officeAttendanceHistory(@Headers('authorization') h:string,@Param('id') id:string){return office.attendanceHistory(await checkedModule(h,'attendance'),id);}
 
@@ -153,9 +156,10 @@ export class ApiController {
  @Put('partners/:id') async updatePartner(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.savePartner(await checkedToken(h),b,id);}
  @Get('orders/:id/quotation') async quotation(@Headers('authorization') h:string,@Param('id') id:string){return trade.quotation(await checkedToken(h),id);}
  @Put('orders/:id/quotation') async saveQuotation(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.quotation(await checkedToken(h),id,b??{});}
- @Get('orders') async orders(@Headers('authorization') h:string,@Query('direction') d:Direction,@Query('page') p='1'){return trade.listOrders(await checkedToken(h),d,Number(p));}
+ @Get('orders') async orders(@Headers('authorization') h:string,@Query('direction') d:Direction,@Query('page') p='1',@Query('includeArchived') archived?:string){return trade.listOrders(await checkedToken(h),d,Number(p),archived==='1'?'include':archived==='only'?'only':'exclude');}
  @Post('orders') async createOrder(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return trade.createDraft(await checkedToken(h),b);}
  @Put('orders/:id/financials') async updateOrderFinancials(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.updateFinancials(await checkedToken(h),id,b);}
+ @Get('orders/:id/deletion-preview') async orderDeletionPreview(@Headers('authorization') h:string,@Param('id') id:string){return trade.deletionPreview(await checkedToken(h),id);}
  @Delete('orders/:id') async deleteDraftOrder(@Headers('authorization') h:string,@Param('id') id:string){return trade.deleteDraft(await checkedToken(h),id);}
  @Put('orders/:id') async updateDraftOrder(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return trade.updateDraft(await checkedToken(h),id,b);}
  @Get('warehouse-orders') async warehouseOrders(@Headers('authorization') h:string,@Query('direction') d:string,@Query('page') p='1',@Query('orderId') id?:string){return inventory.orders(await checkedToken(h),d,Number(p),id);}

@@ -1,4 +1,5 @@
 'use client';
+import AttendanceImport from './office-attendance-import';
 import FormLauncher from './form-launcher';
 import {useEffect,useState,useRef} from 'react';
 import {request} from './api-client';
@@ -133,6 +134,7 @@ export default function OfficeAttendance({token,departmentId,departmentName,memb
  {cameraBusy&&<p role="status">Đang kiểm tra vị trí và giờ chấm công…</p>}
  {check&&<p role="status">{check.locationVerified?'Đúng khu vực chấm công':'Đã lấy GPS · ca chưa có bán kính hoặc ngoài lịch'} · {timing[check.time]}</p>}
  {!outId&&<label>Lý do (bắt buộc khi đi muộn hoặc ngoài lịch)<textarea value={reason} onChange={e=>N(e.target.value)} maxLength={1000}/></label>}<button disabled={busy||cameraBusy||!photo||!gps||!check||!member||loading||(check.needsReason&&!reason.trim())} onClick={()=>void run(()=>outId?request('office/attendance/'+outId+'/check-out',token,{photo,...gps},'POST',true):request('office/attendance/check-in',token,{membershipId:member,shiftId:check?.shiftId||null,photo,...gps,reason,breakMinutes:Number(rest),plannedEnd:planned},'POST',true),true)}>{busy?'Đang xử lý…':outId?'Check-out':'Check-in'}</button></CatalogDialog>}
+ {canApprove&&<AttendanceImport token={token} departmentId={departmentId} onSaved={()=>V(v=>v+1)}/>}
  {canApprove&&<button type="button" onClick={()=>startSupplement('regular')}>Chấm công bổ sung</button>}
  {(canApprove||own.length>0)&&<button type="button" onClick={()=>startSupplement('overtime')}>Chấm công ngoài hành chính</button>}
  {admin&&<FormLauncher label="Thiết lập đơn giá ngoài giờ" busy={busy}><form onSubmit={e=>{

@@ -2,6 +2,7 @@
 import CatalogDialog from './catalog-dialog';
 import {MemberProfile} from './employee-profile';
 import OfficeBank from './office-bank';
+import OfficeModulePicker from './office-module-picker';
 import {useEffect,useState,useRef} from 'react';
 import {request} from './api-client';
 import OfficeMaintenance from './office-maintenance';
@@ -30,11 +31,7 @@ export default function Office({token,role,initialSection=''}:{token:string;role
  const current=departments.find(d=>d.id===selected);
  const canViewProfiles=admin||members.some(m=>m.isSelf&&m.approved&&m.manager);
  const sections=[{id:'people',label:'Phòng ban và nhân viên',show:true},{id:'schedule',label:'Lịch làm việc',show:permitted('schedule')},{id:'attendance',label:'Chấm công',show:permitted('attendance')},{id:'payroll',label:'Tiền lương',show:permitted('payroll')},{id:'bank',label:'Tài khoản ngân hàng',show:permitted('payroll')},{id:'tasks',label:'Quản lý công việc',show:permitted('tasks')},{id:'plans',label:'Kế hoạch ngày',show:permitted('plans')},{id:'documents',label:'Tài liệu và biểu mẫu',show:permitted('documents')},{id:'maintenance',label:'Quản trị tự động hóa',show:admin}];
- return <div className="panel office-mobile"><header className="office-welcome"><div><small>PHAT DECORS · WORKSPACE</small><h2>{admin?"Không gian quản trị":`Xin chào, ${members.find(m=>m.isSelf)?.employeeName??"bạn"}`}</h2><p>Quản lý nhân sự, lịch làm việc và công việc tại một nơi.</p></div><span className="office-welcome-mark" aria-hidden="true">PD</span></header><nav aria-label="Chức năng văn phòng"><label>Chọn chức năng
- <select aria-label="Chọn chức năng văn phòng" value={sections.some(s=>s.show&&s.id===section)?section:''} onChange={e=>{setProfileMember(null);SS(e.target.value)}}>
-  <option value="">Chọn chức năng văn phòng</option>
-  {sections.filter(s=>s.show).map(s=><option key={s.id} value={s.id}>{s.label}</option>)}
- </select></label></nav>
+ return <div className="panel office-mobile"><header className="office-welcome"><div><small>PHAT DECORS · WORKSPACE</small><h2>{admin?"Không gian quản trị":`Xin chào, ${members.find(m=>m.isSelf)?.employeeName??"bạn"}`}</h2><p>Quản lý nhân sự, lịch làm việc và công việc tại một nơi.</p></div><span className="office-welcome-mark" aria-hidden="true">PD</span></header><OfficeModulePicker token={token} admin={admin} modules={sections} selected={section} onSelect={id=>{setProfileMember(null);SS(id)}}/>
  {section==='attendance'&&policy&&!permitted('attendance')&&<p role="alert">Bạn chưa được cấp quyền chấm công.</p>}
  {section&&section!=='people'&&section!=='maintenance'&&<><label>Phòng ban<select value={selected} onChange={e=>{setProfileMember(null);S(e.target.value)}}><option value="">Chọn phòng ban</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>{!current?.active&&<p>Chọn phòng ban đang hoạt động để sử dụng chức năng.</p>}</>}{section==='people'&&<><h2>Phòng ban và nhân viên</h2>{notice&&<p role="status">{notice}</p>}{!modal&&error&&<p role="alert">{error}</p>}<button onClick={()=>R(v=>v+1)} disabled={loading||busy}>Làm mới / thử lại</button> {admin&&<button onClick={()=>{F({code:'',name:'',active:true});E('');H('department')}}>+ Phòng ban</button>}
  {loading?<p>Đang tải phòng ban…</p>:departments.length===0?<p>Chưa có phòng ban được cấp quyền.</p>:<><label>Phòng ban<select value={selected} onChange={e=>{setProfileMember(null);S(e.target.value);Q('')}}>{departments.map(d=><option key={d.id} value={d.id}>{d.code} – {d.name}{d.active?'':' (Ngừng hoạt động)'}</option>)}</select></label>{admin&&current&&<><button onClick={()=>{F({code:current.code,name:current.name,active:current.active});E('');H('department')}}>Sửa phòng ban</button> <button onClick={()=>{G({...empty});E('');H('member')}}>+ Thành viên</button></>}
