@@ -96,6 +96,9 @@ export class ApiController {
  @Get('office/departments/:id/overtime-rate') async officeOvertimeRate(@Headers('authorization') h:string,@Param('id') id:string){return office.overtimePolicy(await checkedModule(h,'attendance'),id);}
  @Put('office/departments/:id/overtime-rate') async officeSetOvertimeRate(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.overtimePolicy(await checkedModule(h,'attendance'),id,b??{});}
  @Post('office/departments/:id/attendance/import') async officeAttendanceImport(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.importAttendance(await checkedModule(h,'attendance'),id,b??{});}
+ @Get('office/carousel') async officeCarousel(@Headers('authorization') h:string){return office.carousel(await checkedToken(h));}
+ @Post('office/carousel') async officeAddCarousel(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.changeCarousel(await checkedToken(h),b??{});}
+ @Delete('office/carousel/:id') async officeDeleteCarousel(@Headers('authorization') h:string,@Param('id') id:string){return office.changeCarousel(await checkedToken(h),undefined,id);}
  @Get('office/module-images') async officeModuleImages(@Headers('authorization') h:string){return office.moduleImages(await checkedToken(h));}
  @Put('office/module-images/:module') async officeSaveModuleImage(@Headers('authorization') h:string,@Param('module') module:string,@Body() b:Record<string,unknown>){return office.saveModuleImage(await checkedToken(h),module,b??{});}
  @Post('office/attendance/supplement') async officeSupplement(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.supplementAttendance(await checkedModule(h,'attendance'),b);}
