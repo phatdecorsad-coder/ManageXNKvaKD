@@ -73,14 +73,6 @@ export default function OfficeCarousel({token,admin,title}:{token:string;admin:b
    onFocus={()=>setFocused(true)} onBlur={event=>{
     if(!event.currentTarget.contains(event.relatedTarget))setFocused(false);
    }}>
-   {slide&&<div key={slide.id} className={styles.frame}>
-    <img className={styles.image} src={slide.image} alt={slide.caption||'Ảnh văn phòng '+(index+1)}/>
-    <div className={styles.shade}/>
-    {!paused&&!reduced&&<div className={styles.effect} aria-hidden="true">
-     {particles.map((particle,position)=><span key={position} style={{left:(8+position*12)+'%',animationDelay:(position%4)*115+'ms'}}>{particle}</span>)}
-     <span className={styles.burst} />
-    </div>}
-   </div>}
    <div className={styles.content}>
     <div><small><span className="company-wordmark company-wordmark-on-dark">PHAT DECORS</span></small>
      <h2>{title}</h2>
@@ -88,6 +80,13 @@ export default function OfficeCarousel({token,admin,title}:{token:string;admin:b
     </div>
     {admin&&<button type="button" className={styles.control} disabled={!loaded} onClick={()=>setEditing(true)}>Quản lý ảnh</button>}
    </div>
+   {slide&&<div key={slide.id} className={styles.frame}>
+    <img className={styles.image} src={slide.image} alt={slide.caption||'Ảnh văn phòng '+(index+1)}/>
+    {!paused&&!reduced&&<div className={styles.effect} aria-hidden="true">
+     {particles.map((particle,position)=><span key={position} style={{left:(8+position*12)+'%',animationDelay:(position%4)*115+'ms'}}>{particle}</span>)}
+     <span className={styles.burst} />
+    </div>}
+   </div>}
    {slides.length>1&&<div className={styles.navigation} aria-label="Điều khiển ảnh">
     <button type="button" className={styles.control} aria-label="Ảnh trước" onClick={()=>setIndex(value=>(value+slides.length-1)%slides.length)}>‹</button>
     <div className={styles.dots}>
@@ -108,7 +107,7 @@ export default function OfficeCarousel({token,admin,title}:{token:string;admin:b
     <button type="button" disabled={busy||uploading} aria-label={'Xóa ảnh '+(position+1)}
      onClick={()=>{if(window.confirm('Xóa ảnh này khỏi trình chiếu văn phòng?'))void changeSlides(item)}}>Xóa</button>
    </li>)}</ul>}
-   <p>{slides.length}/8 ảnh · Ưu tiên ảnh ngang.</p>
+   <p>{slides.length}/8 ảnh</p>
    {slides.length<8&&<form onSubmit={addSlide}>
     <AvatarInput label="Ảnh trình chiếu" previewLabel="Ảnh trình chiếu xem trước" value={image} onChange={setImage}
      onBusy={setUploading} disabled={busy||uploading} maxDimension={1280}/>

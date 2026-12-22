@@ -36,6 +36,7 @@ test('weekly schedule opens on its own URL and exports the selected work locatio
   await form.getByRole('button',{name:'Đóng'}).click();
  }
  await expect(carousel.getByRole('img',{name:'Ảnh văn phòng B'})).toBeVisible();
+ await expect(carousel.getByRole('img',{name:'Ảnh văn phòng B'})).toHaveCSS('object-fit','contain');
  await carousel.getByRole('button',{name:'Ảnh trước'}).click();
  await expect(carousel.getByRole('img',{name:'Ảnh văn phòng A'})).toBeVisible();
  const staffAuth=await request.post(api+'auth/login',{data:{email:'schedule-'+suffix+'@example.invalid',password}});
