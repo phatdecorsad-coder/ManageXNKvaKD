@@ -33,6 +33,13 @@ test('weekly schedule opens on its own URL and exports the selected work locatio
  await expect(page.getByRole('heading',{name:'Lịch làm việc',level:1})).toBeVisible();
  await page.getByRole('combobox',{name:'Phòng ban',exact:true}).selectOption(department.id);
  await page.getByLabel('Ngày xem').fill(date);
+ await page.getByRole('button',{name:'Thiết lập hạn mức toàn công ty'}).click();
+ const quotaDialog=page.getByRole('dialog',{name:'Thiết lập hạn mức toàn công ty'});
+ await quotaDialog.getByLabel('Số chỗ mỗi ngày, mỗi địa điểm').fill('5');
+ await quotaDialog.getByRole('button',{name:'Áp dụng cho toàn công ty'}).click();
+ await expect(quotaDialog).toHaveCount(0);
+ await expect(page.getByRole('status').filter({hasText:/Đã lưu hạn mức cho.*7 ngày/})).toBeVisible();
+
  await page.getByRole('button',{name:'Đăng ký',exact:true}).nth((new Date(date).getUTCDay()+6)%7).click();
  const dialog=page.getByRole('dialog',{name:'Đăng ký lịch làm việc'});
  await dialog.getByRole('combobox',{name:'Nhân viên'}).selectOption(member.id);

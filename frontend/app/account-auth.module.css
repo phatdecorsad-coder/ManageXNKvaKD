@@ -40,7 +40,6 @@
   letter-spacing: .055em;
   text-shadow: none;
 }
-.brand b { color: #ffbf7a; }
 .logo {
   display: block;
   width: 62px;
@@ -86,7 +85,6 @@
   font-weight: 760;
   letter-spacing: .085em;
 }
-.identity b { color: #ffbf7a; }
 .mark {
   display: grid;
   place-items: center;

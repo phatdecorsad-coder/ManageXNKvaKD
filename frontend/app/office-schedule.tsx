@@ -1,7 +1,7 @@
 'use client';
 import CatalogDialog from './catalog-dialog';
 import FormLauncher from './form-launcher';
-import {useEffect,useState,useRef} from 'react';
+import {useEffect,useState,useRef,type FormEvent} from 'react';
 import {request} from './api-client';
 import {save} from './export-data';
 import styles from './office-schedule.module.css';
@@ -23,6 +23,32 @@ export default function OfficeSchedule({token,departmentId,departmentName,member
  const lock=useRef(false); const [chosen,SC]=useState<string[]>([]),[results,SR]=useState<{day:string;ok:boolean;message:string}[]>([]); const [manageOpen,MO]=useState(false); const [availability,AV]=useState<Record<string,Quota|null>>({});
  // Backend remains authoritative; manager flag alone is not a permission grant.
  const manage=admin||members.some(m=>m.isSelf&&m.manager&&m.approved);const [history,setHistory]=useState<History[]|null>(null),[exportRange,setExportRange]=useState<{from:string;to:string}|null>(null),[exporting,setExporting]=useState(false);const [summary,setSummary]=useState(false),[employeeSearch,setEmployeeSearch]=useState(''),[detail,setDetail]=useState<Shift|null>(null);const [scheduleOpen,setScheduleOpen]=useState(false); const [editId,EI]=useState(''); const [closures,CL]=useState<Record<string,boolean>>({}); const selectable=members.filter(m=>m.approved&&(manage||m.isSelf));
+ const [companyQuota,setCompanyQuota]=useState<{period:'week'|'month';day:string;capacity:string}|null>(null);
+ const [companyQuotaError,setCompanyQuotaError]=useState('');
+ const companyFrom=companyQuota?.day
+  ?companyQuota.period==='week'?weekStart(companyQuota.day):companyQuota.day.slice(0,7)+'-01'
+  :'';
+ const companyThrough=companyFrom&&companyQuota
+  ?companyQuota.period==='week'?add(companyFrom,6):new Date(Date.UTC(Number(companyFrom.slice(0,4)),Number(companyFrom.slice(5,7)),0)).toISOString().slice(0,10)
+  :'';
+
+ async function saveCompanyQuota(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  if(!companyQuota||lock.current)return;
+  lock.current=true;
+  U(true);setCompanyQuotaError('');T('');
+  try{
+   const result=await request<{locations:number;departments:number;days:number;excludedDepartments:string[]}>(
+    'office/quotas/company',token,{...companyQuota,capacity:Number(companyQuota.capacity)},'POST');
+   const excluded=result.excludedDepartments.length
+    ?' Chưa có địa điểm hoạt động: '+result.excludedDepartments.join(', ')+'.':'';
+   T('Đã lưu hạn mức cho '+result.departments+' phòng ban, '+result.locations+' địa điểm và '+result.days+' ngày.'+excluded);
+   setCompanyQuota(null);
+   R(value=>value+1);
+  }catch(error){
+   setCompanyQuotaError(error instanceof Error?error.message:'Không thể lưu hạn mức toàn công ty.');
+  }finally{U(false);lock.current=false}
+ }
  const first=mode==='month'?day.slice(0,7)+'-01':weekStart(day);
  const last=mode==='month'?new Date(Date.UTC(Number(day.slice(0,4)),Number(day.slice(5,7)),1)).toISOString().slice(0,10):add(first,7);
  useEffect(()=>{let live=true;L([]);request<Location[]>('office/departments/'+departmentId+'/locations',token).then(v=>{if(live){L(v);I(old=>v.some(x=>x.id===old)?old:v.find(x=>x.active)?.id??'')}}).catch(e=>{if(live)E(e.message)});return()=>{live=false}},[token,departmentId,rev]);
@@ -176,6 +202,26 @@ export default function OfficeSchedule({token,departmentId,departmentName,member
 
  {detail&&<CatalogDialog title="Chi tiết ca làm việc" busy={busy} onClose={()=>setDetail(null)}><strong>{detail.membership.employeeName} · {detail.membership.employeeCode}</strong><p>{departmentName} · {detail.location.name}</p><p>{display(detail.startsAt)} – {display(detail.endsAt)}</p><p>Nghỉ {detail.breakMinutes} phút</p>{detail.note&&<p className={styles.note}>{detail.note}</p>}<a href={mapUrl(detail.location)} target="_blank" rel="noreferrer">Xem Google Maps</a><div className={styles.controls}>{canEdit(detail)&&<button disabled={busy} onClick={()=>edit(detail)}>Sửa lịch</button>}{canDelete(detail)&&<button disabled={busy} onClick={()=>{if(window.confirm('Hủy ca đã chọn?'))void run(async()=>{await request('office/shifts/'+detail.id+'/cancel',token,{});setDetail(null);})}}>Hủy ca</button>}</div>{error&&<p role="alert">{error}</p>}</CatalogDialog>}
  {quota&&<p>{quota.capacity===null?'Chưa thiết lập hạn mức':'Hạn mức '+quota.capacity} · Đã đăng ký {quota.registered} · Còn {quota.remaining} · {quota.closed?'Đã chốt':'Chưa chốt'}</p>}
+ {admin&&<div className={styles.controls}>
+  <button type="button" className="module-primary" disabled={busy} onClick={()=>{
+   setCompanyQuota({period:mode==='month'?'month':'week',day,capacity:''});setCompanyQuotaError('');
+  }}>Thiết lập hạn mức toàn công ty</button>
+ </div>}
+ {companyQuota&&<CatalogDialog title="Thiết lập hạn mức toàn công ty" busy={busy} onClose={()=>setCompanyQuota(null)}>
+  <form onSubmit={saveCompanyQuota}>
+   {companyQuotaError&&<p role="alert">{companyQuotaError}</p>}
+   <label>Áp dụng theo<select value={companyQuota.period} onChange={event=>setCompanyQuota({...companyQuota,period:event.target.value==='month'?'month':'week'})}>
+    <option value="week">Tuần (Thứ Hai đến Chủ nhật)</option><option value="month">Tháng</option>
+   </select></label>
+   <label>Ngày thuộc kỳ<input type="date" required min="1000-01-01" max="9998-12-31" value={companyQuota.day}
+    onChange={event=>setCompanyQuota({...companyQuota,day:event.target.value})}/></label>
+   {companyFrom&&<p>Áp dụng từ {companyFrom.split('-').reverse().join('/')} đến {companyThrough.split('-').reverse().join('/')} cho mọi địa điểm đang hoạt động thuộc các phòng ban đang hoạt động.</p>}
+   <label>Số chỗ mỗi ngày, mỗi địa điểm<input required type="number" min="0" max="100000" step="1" value={companyQuota.capacity}
+    onChange={event=>setCompanyQuota({...companyQuota,capacity:event.target.value})}/></label>
+   <p>Hạn mức mới thay thế hạn mức đã đặt trong kỳ. Nhập 0 để ngừng nhận đăng ký.</p>
+   <button disabled={busy}>{busy?'Đang lưu…':'Áp dụng cho toàn công ty'}</button>
+  </form>
+ </CatalogDialog>}
  {manage&&<button type="button" onClick={()=>MO(v=>!v)}>{manageOpen?'Ẩn quản trị lịch':'Quản trị hạn mức và địa điểm'}</button>}{manage&&manageOpen&&<><FormLauncher label="Thiết lập hạn mức" busy={busy} disabled={!locationId}><form onSubmit={e=>{e.preventDefault();void run(()=>request('office/quotas',token,{locationId,days:chosen.length?chosen:[day],capacity:Number(capacity)}))}}>{error&&<p role="alert">{error}</p>}<label>Số lượng đăng ký cho {chosen.length||1} ngày<input type="number" min="0" max="100000" step="1" required value={capacity} onChange={e=>C(e.target.value)}/></label><button disabled={busy||!locationId||(!admin&&!!quota?.closed)}>Lưu số lượng đăng ký</button></form></FormLauncher><button disabled={busy} onClick={()=>closure(true)}>Chốt lịch tuần</button> {admin&&<button disabled={busy} onClick={()=>closure(false)}>Mở lại lịch tuần</button>}</>}
  <button type="button" className="module-primary" disabled={busy||!chosen.length} onClick={()=>{E('');SR([]);setScheduleOpen(true)}}>Đăng ký lịch làm việc</button>
  {scheduleOpen&&<CatalogDialog title={editId?'Sửa lịch làm việc':'Đăng ký lịch làm việc'} busy={busy} wide onClose={()=>{setScheduleOpen(false);if(editId){EI('');SC([])}}}>

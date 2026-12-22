@@ -62,6 +62,18 @@ test('office schedule capacity and closure on isolated CI database',async()=>{
  await assert.rejects(office.saveQuota(manager,{locationId:loc.id,day,capacity:3}),/đã chốt/);
  await assert.rejects(office.registerShift(manager,{...shift(loser,'13:00','17:00'),editId:extra.id}));
  await assert.rejects(office.closeSchedule(manager,{departmentId:dept.id,day,closed:false,week:true}));
+ const companyQuota={day,period:'week',capacity:4};
+ await assert.rejects(office.saveCompanyQuota(manager,companyQuota),{status:403});
+ const companyWeek=await office.saveCompanyQuota(a,companyQuota);
+ assert.equal(companyWeek.days,7);
+ assert.equal((await office.quota(a,otherLocation.id,closed[0].day)).capacity,4);
+ assert.equal((await office.quota(a,loc.id,day)).closed,true);
+ await assert.rejects(office.saveCompanyQuota(a,{...companyQuota,capacity:1}),{status:400});
+ assert.equal((await office.quota(a,otherLocation.id,closed[0].day)).capacity,4);
+ assert.equal((await office.quota(a,loc.id,day)).capacity,4);
+ const leapMonth=await office.saveCompanyQuota(a,{day:'2028-02-15',period:'month',capacity:6});
+ assert.equal(leapMonth.days,29);
+ assert.equal((await office.quota(a,otherLocation.id,'2028-02-29')).capacity,6);
  await office.cancelShift(manager,extra.id);
  assert.equal((await office.quota(a,loc.id,day)).registered,1);
  await office.closeSchedule(a,{departmentId:dept.id,day,closed:false,week:true});

@@ -162,6 +162,64 @@ export class OfficeService{
    return Array.isArray(b.days)?rows:rows[0];
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
+ async saveCompanyQuota(token:string,input:Record<string,unknown>){
+  const user=await this.actor(token);
+  if(user.role!=='ADMIN')throw new ForbiddenException();
+  const {period,capacity}=input;
+  if(period!=='week'&&period!=='month')throw new BadRequestException('Chọn tuần hoặc tháng.');
+  if(typeof capacity!=='number'||!Number.isSafeInteger(capacity)||capacity<0||capacity>100000)
+   throw new BadRequestException('Hạn mức không hợp lệ.');
+  const anchor=new Date(validDay(input.day)+'T00:00:00Z');
+  const first=new Date(anchor);
+  if(period==='week')first.setUTCDate(first.getUTCDate()-(first.getUTCDay()+6)%7);
+  else first.setUTCDate(1);
+  const end=new Date(first);
+  if(period==='week')end.setUTCDate(end.getUTCDate()+7);
+  else end.setUTCMonth(end.getUTCMonth()+1);
+  const startDay=validDay(first.toISOString().slice(0,10));
+  const endDay=validDay(end.toISOString().slice(0,10));
+  const days=Array.from({length:(+end-+first)/86400000},
+   (_,offset)=>new Date(+first+offset*86400000).toISOString().slice(0,10));
+
+  return this.db.$transaction(async tx=>{
+   await fence(tx);
+   const departments=await tx.officeDepartment.findMany({
+    where:{active:true},select:{name:true,locations:{where:{active:true},select:{id:true,name:true}}},
+   });
+   const locations=departments.flatMap(department=>department.locations.map(location=>({...location,department:department.name})));
+   if(!locations.length)throw new BadRequestException('Chưa có địa điểm đang hoạt động để thiết lập hạn mức.');
+   const locationIds=locations.map(location=>location.id);
+   const shifts=await tx.officeShift.findMany({
+    where:{locationId:{in:locationIds},startsAt:{gte:bounds(startDay).start,lt:bounds(endDay).start}},
+    select:{locationId:true,startsAt:true,membershipId:true},
+   });
+   const registrations=new Map<string,Set<string>>();
+   const locationById=new Map(locations.map(location=>[location.id,location]));
+   for(const shift of shifts){
+    const day=dayKey(shift.startsAt),key=shift.locationId+':'+day;
+    const people=registrations.get(key)??new Set<string>();
+    people.add(shift.membershipId);
+    registrations.set(key,people);
+    if(people.size>capacity){
+     const location=locationById.get(shift.locationId)!;
+     throw new BadRequestException('Hạn mức thấp hơn số người đã đăng ký tại '+location.department+' / '+location.name+' ngày '+day+'.');
+    }
+   }
+   await tx.officeQuota.updateMany({
+    where:{locationId:{in:locationIds},day:{gte:startDay,lt:endDay},capacity:{not:capacity}},data:{capacity},
+   });
+   for(let index=0;index<locations.length;index+=100){
+    await tx.officeQuota.createMany({
+     data:locations.slice(index,index+100).flatMap(location=>days.map(day=>({locationId:location.id,day,capacity}))),
+     skipDuplicates:true,
+    });
+   }
+   await tx.audit.create({data:{userId:user.id,action:'SAVE_COMPANY_QUOTA',entity:'OfficeQuota',
+    entityId:period+':'+startDay+':'+endDay+':'+capacity}});
+   return {locations:locations.length,departments:departments.filter(department=>department.locations.length).length,
+    days:days.length,excludedDepartments:departments.filter(department=>!department.locations.length).map(department=>department.name)};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:20000});
+ }
  async closeSchedule(token:string,b:Record<string,unknown>){const u=await this.actor(token),departmentId=field(b.departmentId),day=validDay(b.day),closed=b.closed;if(typeof closed!=='boolean')throw new BadRequestException();if(!closed&&u.role!=='ADMIN')throw new ForbiddenException();return this.db.$transaction(async tx=>{await fence(tx);await this.scope(tx,u,departmentId,true);const date=new Date(day);
  const monday=+date-((date.getUTCDay()+6)%7)*86400000;
  const days=b.week===true?Array.from({length:7},(_,i)=>new Date(monday+i*86400000).toISOString().slice(0,10)):[day];
