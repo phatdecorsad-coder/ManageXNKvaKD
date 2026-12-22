@@ -9,7 +9,7 @@ import styles from './office-carousel.module.css';
 type Slide={id:string;image:string;caption:string};
 const particles=['🎁','♥','✦','🎁','♥','✺','✦','♥'];
 
-export default function OfficeCarousel({token,admin,title}:{token:string;admin:boolean;title:string}){
+export default function OfficeCarousel({token,admin,title,dashboard=false}:{token:string;admin:boolean;title:string;dashboard?:boolean}){
  const [slides,setSlides]=useState<Slide[]>([]);
  const [index,setIndex]=useState(0);
  const [paused,setPaused]=useState(false);
@@ -44,7 +44,7 @@ export default function OfficeCarousel({token,admin,title}:{token:string;admin:b
 
  useEffect(()=>{
   if(slides.length<2||paused||hovered||focused||editing||reduced)return;
-  const timer=window.setTimeout(()=>setIndex(value=>(value+1)%slides.length),6500);
+  const timer=window.setTimeout(()=>setIndex(value=>(value+1)%slides.length),3000);
   return ()=>window.clearTimeout(timer);
  },[slides.length,index,paused,hovered,focused,editing,reduced]);
 
@@ -68,7 +68,7 @@ export default function OfficeCarousel({token,admin,title}:{token:string;admin:b
  }
 
  return <>
-  <section aria-label="Ảnh văn phòng" aria-roledescription="vùng trình chiếu" className={styles.carousel}
+  <section aria-label={dashboard?'Ảnh Dashboard':'Ảnh văn phòng'} aria-roledescription="vùng trình chiếu" className={styles.carousel}
    onMouseEnter={()=>setHovered(true)} onMouseLeave={()=>setHovered(false)}
    onFocus={()=>setFocused(true)} onBlur={event=>{
     if(!event.currentTarget.contains(event.relatedTarget))setFocused(false);
@@ -76,12 +76,12 @@ export default function OfficeCarousel({token,admin,title}:{token:string;admin:b
    <div className={styles.content}>
     <div><small><span className="company-wordmark company-wordmark-on-dark">PHAT DECORS</span></small>
      <h2>{title}</h2>
-     {slide?.caption?<p>{slide.caption}</p>:!slide&&<p>Quản lý nhân sự, lịch làm việc và công việc tại một nơi.</p>}
+     {slide?.caption?<p>{slide.caption}</p>:!slide&&<p>{dashboard?'Chưa có ảnh trình chiếu.':'Quản lý nhân sự, lịch làm việc và công việc tại một nơi.'}</p>}
     </div>
     {admin&&<button type="button" className={styles.control} disabled={!loaded} onClick={()=>setEditing(true)}>Quản lý ảnh</button>}
    </div>
-   {slide&&<div key={slide.id} className={styles.frame}>
-    <img className={styles.image} src={slide.image} alt={slide.caption||'Ảnh văn phòng '+(index+1)}/>
+   {slide&&<div key={slide.id} className={dashboard?styles.frame+' '+styles.dashboardFrame:styles.frame}>
+    <img className={styles.image} src={slide.image} alt={slide.caption||(dashboard?'Ảnh Dashboard ':'Ảnh văn phòng ')+(index+1)}/>
     {!paused&&!reduced&&<div className={styles.effect} aria-hidden="true">
      {particles.map((particle,position)=><span key={position} style={{left:(8+position*12)+'%',animationDelay:(position%4)*115+'ms'}}>{particle}</span>)}
      <span className={styles.burst} />
@@ -98,14 +98,14 @@ export default function OfficeCarousel({token,admin,title}:{token:string;admin:b
    </div>}
   </section>
   {admin&&!editing&&error&&<p role="alert">{error}</p>}
-  {admin&&editing&&<CatalogDialog title="Quản lý ảnh văn phòng" busy={busy||uploading} onClose={()=>{setEditing(false);setError('');setNotice('')}} wide>
+  {admin&&editing&&<CatalogDialog title={dashboard?'Quản lý ảnh Dashboard':'Quản lý ảnh văn phòng'} busy={busy||uploading} onClose={()=>{setEditing(false);setError('');setNotice('')}} wide>
    {error&&<p role="alert">{error}</p>}
    {notice&&<p role="status">{notice}</p>}
    {slides.length>0&&<ul className={styles.slideList}>{slides.map((item,position)=><li key={item.id}>
     <img src={item.image} alt={item.caption||'Ảnh '+(position+1)}/>
     <span>{item.caption||'Ảnh '+(position+1)}</span>
     <button type="button" disabled={busy||uploading} aria-label={'Xóa ảnh '+(position+1)}
-     onClick={()=>{if(window.confirm('Xóa ảnh này khỏi trình chiếu văn phòng?'))void changeSlides(item)}}>Xóa</button>
+     onClick={()=>{if(window.confirm('Xóa ảnh này khỏi trình chiếu trên Dashboard và Văn phòng?'))void changeSlides(item)}}>Xóa</button>
    </li>)}</ul>}
    <p>{slides.length}/8 ảnh</p>
    {slides.length<8&&<form onSubmit={addSlide}>

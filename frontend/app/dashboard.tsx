@@ -2,6 +2,7 @@
 import {useEffect,useState} from 'react';
 import {request} from './api-client';
 import FinanceDashboard from './finance-dashboard';
+import OfficeCarousel from './office-carousel';
 import RoleDashboard from './role-dashboard';
 type Period={month:string;purchases?:{importTotal:string;domesticTotal:string;importCount:number;domesticCount:number};revenue:string;domestic:string;exports:string;cost:string;gross:string|null;logistics:string;operating:string;beforeTax:string|null;afterTax:string|null;incomplete:string[]};
 type PartnerDebt={name:string;code:string;payable:string;receivable:string};
@@ -19,8 +20,9 @@ export function BusinessDashboard({token,role,navigate}:{token:string;role:strin
 
 export default function Dashboard(props:{token:string;role:string;navigate:(page:string)=>void}){
  const allowed=['ADMIN','DIRECTOR','ACCOUNTANT'].includes(props.role);
- return allowed?<><FinanceDashboard token={props.token} navigate={props.navigate}/><details open className="panel finance-business">
+ return <><OfficeCarousel key={props.token} token={props.token} admin={props.role==='ADMIN'} title="Ảnh PHAT DECORS" dashboard/>
+ {allowed?<><FinanceDashboard token={props.token} navigate={props.navigate}/><details open className="panel finance-business">
   <summary>Mua hàng, doanh thu, công nợ và tồn kho</summary>
   <BusinessDashboard {...props}/>
- </details></>:<RoleDashboard {...props}/>;
+ </details></>:<RoleDashboard {...props}/>}</>;
 }
