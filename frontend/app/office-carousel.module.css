@@ -1,0 +1,44 @@
+.carousel {
+ position:relative; isolation:isolate; overflow:hidden; display:flex;
+ flex-direction:column; justify-content:space-between; min-height:190px;
+ margin-bottom:16px; padding:clamp(15px,2.3vw,30px);
+ border:1px solid #6896b453; border-radius:14px; color:#fff;
+ background:linear-gradient(112deg,#102c47,#1b5681);
+}
+.frame,.image,.shade,.effect { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.frame { z-index:-1; animation:slide-in .7s ease-out both; }
+.image { object-fit:cover; object-position:center; }
+.shade { background:linear-gradient(90deg,#08192eeb,#08192e87 62%,#08192e30),linear-gradient(0deg,#08192eba,transparent 44%); }
+.content { display:flex; align-items:flex-start; justify-content:space-between; gap:8px 16px; flex-wrap:wrap; }
+.content h2 { margin:6px 0; color:inherit; overflow-wrap:anywhere; }
+.content p { margin:0; color:#f3f7fb; overflow-wrap:anywhere; }
+.content small { font-weight:750; letter-spacing:.045em; }
+.navigation,.dots { display:flex; align-items:center; flex-wrap:wrap; gap:5px; }
+.navigation { align-self:center; margin-top:12px; }
+.carousel .control {
+ color:#fff; background:#0c2339e8; border:1px solid #9bc1d583;
+ border-radius:7px; margin:0; padding:5px 9px; min-height:32px;
+}
+.dots button {
+ width:24px; height:32px; padding:0; margin:0;
+ display:grid; place-items:center; background:transparent; border:0;
+}
+.dots button::after { content:''; width:8px; height:8px; border-radius:50%; background:#b3cbdd; }
+.dots button[aria-current="true"]::after { background:#ffbf69; box-shadow:0 0 0 2px #142e47; }
+.effect span { position:absolute; bottom:9%; color:#ff7da0; font-size:clamp(15px,2.5vw,36px); opacity:0; animation:float-up 2.7s ease-out both; }
+.effect span:nth-child(3n) { color:#ffd278; }
+.effect .burst {
+ bottom:auto; left:79%; top:25%; height:7px; width:7px; border-radius:50%;
+ background:#ffdd89; box-shadow:0 -32px #ffd686,24px -24px #ffd686,34px 0 #ff99a9,
+  24px 24px #ffdc93,0 34px #afe9ff,-24px 24px #ff82a0,-34px 0 #ffdd89,-24px -24px #afe9ff;
+ animation:burst 1.25s .4s ease-out both;
+}
+.slideList { list-style:none; margin:0 0 12px; padding:0; display:grid; gap:8px; }
+.slideList li { display:flex; align-items:center; gap:10px; min-width:0; }
+.slideList img { width:70px; height:44px; object-fit:cover; border-radius:6px; }
+.slideList span { flex:1; overflow-wrap:anywhere; }
+@keyframes slide-in { from {opacity:0; transform:scale(1.035)} to {opacity:1; transform:scale(1)} }
+@keyframes float-up { 0% {opacity:0; transform:translateY(0) rotate(-16deg)} 22% {opacity:.82} 100% {opacity:0; transform:translateY(-115px) rotate(16deg)} }
+@keyframes burst { 0% {opacity:0; transform:scale(.15)} 25% {opacity:.9} 100% {opacity:0; transform:scale(1.5)} }
+@media(max-width:600px) { .carousel { min-height:160px; } .dots button { width:19px; } }
+@media(prefers-reduced-motion:reduce) { .frame,.effect span { animation:none; } .effect { display:none; } }

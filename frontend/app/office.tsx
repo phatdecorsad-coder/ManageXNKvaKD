@@ -7,6 +7,7 @@ import {useEffect,useState,useRef} from 'react';
 import {request} from './api-client';
 import OfficeMaintenance from './office-maintenance';
 import OfficeSchedule from './office-schedule';
+import OfficeCarousel from './office-carousel';
 import OfficeAttendance from './office-attendance';
 import OfficePayroll from './office-payroll';
 import OfficeCompanyExports from './office-company-exports';
@@ -46,7 +47,7 @@ export default function Office({token,role,section,onNavigate}:{token:string;rol
  const sections=officeModules.map(module=>({...module,show:module.id==='maintenance'?admin:!module.permission||permitted(module.permission)}));
  const activeSection=sections.find(module=>module.id===section);
 
- if(!section)return <div className="panel office-mobile"><header className="office-welcome"><div><small><span className="company-wordmark">PHAT DECORS</span> · WORKSPACE</small><h2>{admin?"Không gian quản trị":`Xin chào, ${members.find(m=>m.isSelf)?.employeeName??"bạn"}`}</h2><p>Quản lý nhân sự, lịch làm việc và công việc tại một nơi.</p></div><span className="office-welcome-mark" aria-hidden="true">PD</span></header><OfficeModulePicker token={token} admin={admin} modules={sections} href={officeHref} onSelect={onNavigate}/>{error&&<p role="alert">{error}</p>}</div>;
+ if(!section)return <div className="panel office-mobile"><OfficeCarousel key={token} token={token} admin={admin} title={admin?'Không gian quản trị':`Xin chào, ${members.find(m=>m.isSelf)?.employeeName??'bạn'}`}/><OfficeModulePicker token={token} admin={admin} modules={sections} href={officeHref} onSelect={onNavigate}/>{error&&<p role="alert">{error}</p>}</div>;
  return <div className="office-subpage">
   <nav aria-label="Đường dẫn văn phòng"><a href={officeHref('')} onClick={event=>{if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();onNavigate('')}}>← Quản lý văn phòng</a></nav>
   <div className="panel office-mobile">

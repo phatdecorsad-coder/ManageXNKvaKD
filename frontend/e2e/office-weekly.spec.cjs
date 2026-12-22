@@ -24,6 +24,32 @@ test('weekly schedule opens on its own URL and exports the selected work locatio
  await page.getByLabel('Email').fill(email);
  await page.getByLabel('Mật khẩu',{exact:true}).fill(password);
  await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+ const carousel=page.getByRole('region',{name:'Ảnh văn phòng'});
+ const logo=require('node:path').join(__dirname,'../public/phat-decors-logo.png');
+ for(const caption of ['Ảnh văn phòng A','Ảnh văn phòng B']){
+  await carousel.getByRole('button',{name:'Quản lý ảnh'}).click();
+  const form=page.getByRole('dialog',{name:'Quản lý ảnh văn phòng'});
+  await form.getByLabel('Ảnh trình chiếu').setInputFiles(logo);
+  await form.getByLabel('Chú thích ảnh').fill(caption);
+  await form.getByRole('button',{name:'Thêm ảnh'}).click();
+  await expect(form.getByRole('status').filter({hasText:'Đã thêm ảnh.'})).toBeVisible();
+  await form.getByRole('button',{name:'Đóng'}).click();
+ }
+ await expect(carousel.getByRole('img',{name:'Ảnh văn phòng B'})).toBeVisible();
+ await carousel.getByRole('button',{name:'Ảnh trước'}).click();
+ await expect(carousel.getByRole('img',{name:'Ảnh văn phòng A'})).toBeVisible();
+ const staffAuth=await request.post(api+'auth/login',{data:{email:'schedule-'+suffix+'@example.invalid',password}});
+ expect(staffAuth.ok()).toBeTruthy();
+ const staffToken=(await staffAuth.json()).token;
+ const rejected=await request.post(api+'office/carousel',{data:{},headers:{Authorization:'Bearer '+staffToken}});
+ expect(rejected.status()).toBe(403);
+ await carousel.getByRole('button',{name:'Quản lý ảnh'}).click();
+ const carouselDialog=page.getByRole('dialog',{name:'Quản lý ảnh văn phòng'});
+ page.once('dialog',dialog=>dialog.accept());
+ await carouselDialog.getByRole('button',{name:'Xóa ảnh 2'}).click();
+ await expect(carouselDialog.getByRole('status').filter({hasText:'Đã xóa ảnh.'})).toBeVisible();
+ await carouselDialog.getByRole('button',{name:'Đóng'}).click();
+ await expect(carousel.getByRole('button',{name:'Ảnh tiếp theo'})).toHaveCount(0);
  await page.getByRole('link',{name:'Lịch làm việc',exact:true}).click();
  await expect(page).toHaveURL(/\?office=schedule$/);
  await expect(page.getByRole('navigation',{name:'Chức năng văn phòng'})).toHaveCount(0);

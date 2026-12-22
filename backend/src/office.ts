@@ -507,6 +507,29 @@ export class OfficeService{
    return {imported:rows.length};
   },{timeout:30000,isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
+ async carousel(token:string){
+  await this.actor(token);
+  const row=await this.db.setting.findUnique({where:{key:'office-carousel'}});
+  return Array.isArray(row?.value)?row.value:[];
+ }
+ async changeCarousel(token:string,input?:Record<string,unknown>,slideId?:string){
+  const user=await this.actor(token);
+  if(user.role!=='ADMIN')throw new ForbiddenException();
+  const image=input?profileAvatar(input.image):null;
+  const caption=input?.caption===''||input?.caption==null?'':field(input.caption,100);
+  if(input&&!image)throw new BadRequestException('Chọn ảnh trình chiếu.');
+  return this.db.$transaction(async tx=>{
+   const key='office-carousel';
+   const row=await tx.setting.findUnique({where:{key}});
+   const slides=(Array.isArray(row?.value)?row.value:[]) as {id:string;image:string;caption:string}[];
+   if(input&&slides.length>=8)throw new BadRequestException('Chỉ lưu tối đa 8 ảnh trình chiếu.');
+   if(!input&&!slides.some(slide=>slide.id===slideId))throw new BadRequestException('Không tìm thấy ảnh trình chiếu.');
+   const next=input&&image?[...slides,{id:randomUUID(),image,caption}]:slides.filter(slide=>slide.id!==slideId);
+   await tx.setting.upsert({where:{key},create:{key,value:next},update:{value:next}});
+   await tx.audit.create({data:{userId:user.id,action:input?'ADD_OFFICE_SLIDE':'DELETE_OFFICE_SLIDE',entity:'Setting',entityId:key}});
+   return next;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
  async moduleImages(token:string){
   await this.actor(token);
   const rows=await this.db.setting.findMany({where:{key:{startsWith:'office-module-image:'}},select:{key:true,value:true}});
