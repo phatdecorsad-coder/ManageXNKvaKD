@@ -136,7 +136,7 @@ export class InventoryService {
    if(!await tx.audit.findFirst({where:{entity:'StockMovement',entityId:id,action:'POST_STOCK'},select:{id:true}}))
     throw new BadRequestException('Chỉ sửa hoặc xóa phiếu ghi sổ trực tiếp. Phiếu chuyển kho, kiểm kê và nhập Excel có quy trình riêng.');
    if(!m.line&&user.role!=='ADMIN') throw new ForbiddenException();
-   if(m.line?.order.status==='COMPLETED')
+   if(m.line?.order.status==='COMPLETED'&&user.role!=='ADMIN')
     throw new BadRequestException('Đơn liên kết đã hoàn tất. Admin có thể mở lại đơn trong module Thương mại để điều chỉnh phiếu kho.');
    if(m.line?.order.status==='CANCELLED')
     throw new BadRequestException('Đơn liên kết đã hủy.');
@@ -153,6 +153,17 @@ export class InventoryService {
      const other=await tx.stockMovement.aggregate({where:{lineId:m.line.id,id:{not:id}},_sum:{quantitySigned:true}});
      if((other._sum.quantitySigned??zero).abs().plus(quantity).gt(m.line.quantity))
       throw new BadRequestException('Số lượng vượt mức còn lại của dòng đơn hàng.');
+    }
+   }
+   const order=m.line?.order;
+   if(order?.status==='COMPLETED'){
+    if(order.recognizedAt)await periodGuard(tx,monthOf(order.recognizedAt));
+    if(!signed.eq(m.quantitySigned)){
+     if(await tx.payment.count({where:{orderId:order.id}}))
+      throw new BadRequestException('Đơn đã thanh toán. Cần đối chiếu khoản thanh toán trước khi thay đổi số lượng hoặc xóa phiếu.');
+     await tx.tradeOrder.update({where:{id:order.id},data:{status:'DRAFT',recognizedAt:null}});
+     const audit=await tx.audit.create({data:{userId:user.id,action:'REOPEN_ORDER',entity:'TradeOrder',entityId:order.id}});
+     await tx.setting.create({data:{key:'order-reopen-audit:'+audit.id,value:{reason:'Điều chỉnh phiếu kho '+m.reference,previousRecognizedAt:order.recognizedAt?.toISOString()??null}}});
     }
    }
    if(reference&&await tx.stockMovement.findFirst({where:{id:{not:id},reference:reference.trim()},select:{id:true}}))
@@ -271,7 +282,7 @@ export class InventoryService {
  const shares=allocate(domestic?logistics.plus(orderTotals(order).otherChargesTotal):logistics,goods);
  const i=order.lines.findIndex(l=>l.id===line.id),tax=order.lines[i].tax;
  if(!domestic&&!tax)throw new BadRequestException('Chưa có dữ liệu Thuế NK cho dòng hàng này. Hãy lưu thông tin thuế trước khi nhập kho.');
- linkedCost=landedCost(goods[i],shares[i],!domestic&&tax?importTax(tax.customsValue,tax.dutyRate,tax.otherTax,tax.vatRate,tax.nonDeductibleVat).costTax:zero,line.quantity).unitCost.toDecimalPlaces(4);
+ linkedCost=line.lockedUnitCost??landedCost(goods[i],shares[i],!domestic&&tax?importTax(tax.customsValue,tax.dutyRate,tax.otherTax,tax.vatRate,tax.nonDeductibleVat).costTax:zero,line.quantity).unitCost.toDecimalPlaces(4);
  }
  } else if(user.role!=='ADMIN') throw new ForbiddenException('Unlinked adjustments require administrator');
  const rows=await tx.stockMovement.findMany({where:{productId:input.productId,warehouseId:input.warehouseId},select:{quantitySigned:true,unitCost:true}});

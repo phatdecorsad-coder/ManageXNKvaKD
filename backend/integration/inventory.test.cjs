@@ -38,6 +38,13 @@ test('import to sale inventory lifecycle',async()=>{
  assert.equal(cost[0].landed.unitCost.toString(),'130000');
  const first=await move('CI-IN1','IN','4',line);
  assert.equal(first.unitCost.toString(),'130000');
+ await assert.rejects(log.changeUnitCost(accountant,line,{unitCost:'140000'}),{status:403});
+ await log.changeUnitCost(token,line,{unitCost:'140000'});
+ assert.equal((await log.costing(token,order.id))[0].landed.total.toString(),'1400000');
+ assert.equal((await db.stockMovement.findUniqueOrThrow({where:{id:first.id}})).unitCost.toString(),'140000');
+ await log.changeUnitCost(token,line);
+ assert.equal((await db.stockMovement.findUniqueOrThrow({where:{id:first.id}})).unitCost.toString(),'130000');
+
  await assert.rejects(inv.changeWarehouse(keeper,a.id),/lịch sử nhập xuất/);
  await assert.rejects(inv.changeMovement(accountant,first.id),e=>e.getStatus()===403);
  await assert.rejects(inv.changeMovement(keeper,first.id,{reference:'CI-IN1',quantity:'11'}),/vượt mức/);
@@ -95,6 +102,8 @@ test('import to sale inventory lifecycle',async()=>{
  await move('CI-IN2-LAI','IN','6',line);
  await trade.complete(token,order.id,{recognizedAt:new Date().toISOString()});
  await inv.transfer(token,{reference:'CI-STOCK-T',productId:p.id,fromWarehouseId:a.id,toWarehouseId:b.id,quantity:'3'});
+ await assert.rejects(log.changeUnitCost(token,line,{unitCost:'140000'}),/giao dịch kho/);
+
  await assert.rejects(inv.transfer(token,{reference:'CI-STOCK-T',productId:p.id,fromWarehouseId:a.id,toWarehouseId:b.id,quantity:'3'}));
  const sale=await draft('CI-SALE','DOMESTIC','5','200000');
  await assert.rejects(move('CI-OVERSTOCK','OUT','5',sale.lines[0].id,b.id));
@@ -155,8 +164,11 @@ test('import to sale inventory lifecycle',async()=>{
  assert.equal(exported.unitCost.toString(),'112');
  assert.equal((await inv.slipData(keeper,[exported.id])).direction,'OUT');
  await trade.complete(trader,exportOrder.id,{recognizedAt:new Date().toISOString()});
- await trade.reopen(token,exportOrder.id,{reason:'Kiểm tra phiếu xuất kho'});
  assert.equal((await inv.changeMovement(token,exported.id,{reference:'CI-EXPORT-SUA',quantity:'3'})).reference,'CI-EXPORT-SUA');
+ assert.equal((await db.tradeOrder.findUniqueOrThrow({where:{id:exportOrder.id}})).status,'COMPLETED');
+ await inv.changeMovement(token,exported.id);
+ assert.equal((await db.tradeOrder.findUniqueOrThrow({where:{id:exportOrder.id}})).status,'DRAFT');
+ await inv.post(keeper,{...inbound,reference:'CI-EXPORT-LAI',direction:'OUT',quantity:'3',lineId:exportOrder.lines[0].id});
  await trade.complete(trader,exportOrder.id,{recognizedAt:new Date().toISOString()});
  const stock=(await inv.balances(keeper,a.id)).find(row=>row.product.id===localProduct.id);
  assert.equal(stock.quantity.toString(),'7');

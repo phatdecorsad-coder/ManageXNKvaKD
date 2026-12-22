@@ -77,5 +77,5 @@ export default function Inventory({token,role,mode,stockOrder}:{token:string;rol
  {m.orderTaxRate!=null&&<div>Thuế đơn: {fmt(m.orderTaxRate)}%</div>}
  {!m.customs&&m.orderTaxRate==null?'—':''}</td><td><button type="button" onClick={()=>setSlipIds([m.id])}>In phiếu / PDF</button>{write&&<>{' '}
  <button type="button" disabled={busy} onClick={()=>{E('');setEdit({kind:'movement',id:m.id,label:m.reference,value:m.quantitySigned.replace(/^-/,'')})}}>Sửa phiếu</button>{' '}
- <button type="button" disabled={busy} onClick={()=>{if(window.confirm('Xóa phiếu '+m.reference+'? Số lượng tồn sẽ được cập nhật.'))void changeRecord('movement',m.id)}}>Xóa phiếu</button></>}</td></tr>)}</tbody></table><button disabled={page===1} onClick={()=>P(v=>v-1)}>Trước</button> <button disabled={movements.length<50} onClick={()=>P(v=>v+1)}>Sau</button></>}</div>}</div>
+ <button type="button" disabled={busy} onClick={()=>{if(window.confirm('Xóa phiếu '+m.reference+'? Số lượng tồn sẽ được cập nhật. Nếu đơn đã hoàn tất, đơn đủ điều kiện sẽ được chuyển về Nháp.'))void changeRecord('movement',m.id)}}>Xóa phiếu</button></>}</td></tr>)}</tbody></table><button disabled={page===1} onClick={()=>P(v=>v-1)}>Trước</button> <button disabled={movements.length<50} onClick={()=>P(v=>v+1)}>Sau</button></>}</div>}</div>
 }
