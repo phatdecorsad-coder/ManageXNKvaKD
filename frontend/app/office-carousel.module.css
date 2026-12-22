@@ -49,4 +49,6 @@
  .frame { height:clamp(180px,48svh,420px); }
  .dots button { width:19px; }
 }
+.dashboardFrame { height:auto; aspect-ratio:3 / 1; }
+.dashboardFrame .image { position:absolute; inset:0; }
 @media(prefers-reduced-motion:reduce) { .frame,.effect span { animation:none; } .effect { display:none; } }
