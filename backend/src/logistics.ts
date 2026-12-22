@@ -34,13 +34,60 @@ export class LogisticsService {
  await this.auth(token,'read');
  const order=await this.db.tradeOrder.findUnique({where:{id:orderId},include:{lines:{include:{tax:true},orderBy:{id:'asc'}},logistics:true}});
  if(!order||order.direction!=='IMPORT'||order.status==='CANCELLED') throw new BadRequestException('Invalid import order');
+ return this.costRows(order);
+ }
+ private costRows(order:Prisma.TradeOrderGetPayload<{include:{lines:{include:{tax:true}},logistics:true}}>){
  const goods=order.lines.map(l=>merchandise(l.quantity,l.unitPrice,order.exchangeRate).minus(l.discountVnd));
  const logistics=order.logistics.reduce((s,l)=>s.plus(l.amountVnd),zero);
  const shares=allocate(logistics,goods);
  return order.lines.map((l,i)=>{
  const tax=l.tax?importTax(l.tax.customsValue,l.tax.dutyRate,l.tax.otherTax,l.tax.vatRate,l.tax.nonDeductibleVat):null;
- return {lineId:l.id,productId:l.productId,quantity:l.quantity,taxInput:l.tax,suggestedCustomsValue:goods[i].toDecimalPlaces(2),goods:goods[i],logistics:shares[i],tax,landed:landedCost(goods[i],shares[i],tax?.costTax??zero,l.quantity)};
+ const calculated=landedCost(goods[i],shares[i],tax?.costTax??zero,l.quantity);
+ const landed=l.lockedUnitCost===null?calculated:{unitCost:l.lockedUnitCost,total:l.lockedUnitCost.mul(l.quantity).toDecimalPlaces(2)};
+ return {lineId:l.id,productId:l.productId,quantity:l.quantity,taxInput:l.tax,suggestedCustomsValue:goods[i].toDecimalPlaces(2),
+  goods:goods[i],logistics:shares[i],tax,landed,calculated,unitCostOverride:l.lockedUnitCost};
  });
+ }
+ async changeUnitCost(token:string,lineId:string,input?:Record<string,unknown>){
+  const user=await this.auth(token,'write');
+  if(user.role!=='ADMIN')throw new ForbiddenException();
+  let override:Prisma.Decimal|null=null;
+  if(input!==undefined){
+   const value=input.unitCost;
+   if(typeof value!=='string'||!/^\d{1,16}(?:\.\d{1,4})?$/.test(value))
+    throw new BadRequestException('Nhập giá vốn đơn vị hợp lệ, tối đa 4 chữ số thập phân.');
+   override=new Prisma.Decimal(value);
+  }
+  return this.db.$transaction(async tx=>{
+   await periodGuard(tx,monthOf(new Date()));
+   const line=await tx.orderLine.findUnique({where:{id:lineId},include:{order:true,movements:true}});
+   if(!line||line.order.direction!=='IMPORT'||line.order.status==='CANCELLED')
+    throw new NotFoundException('Không tìm thấy dòng nhập khẩu có thể điều chỉnh.');
+   if(line.order.recognizedAt)await periodGuard(tx,monthOf(line.order.recognizedAt));
+   if(override===null&&line.lockedUnitCost===null)return {id:line.id};
+   const movementIds=line.movements.map(movement=>movement.id);
+   for(const movement of line.movements){
+    await periodGuard(tx,monthOf(movement.date));
+    const later=await tx.stockMovement.findFirst({
+     where:{warehouseId:movement.warehouseId,productId:movement.productId,date:{gte:movement.date},id:{notIn:movementIds}},
+     select:{reference:true},
+    });
+    if(later)throw new ConflictException('Đã có giao dịch kho '+later.reference+' sau phiếu '+movement.reference+'.');
+   }
+   if(movementIds.length){
+    const order=await tx.tradeOrder.findUniqueOrThrow({
+     where:{id:line.orderId},include:{lines:{include:{tax:true},orderBy:{id:'asc'}},logistics:true},
+    });
+    const row=this.costRows(order).find(row=>row.lineId===lineId)!;
+    const unitCost=override??row.calculated.unitCost.toDecimalPlaces(4);
+    await tx.stockMovement.updateMany({where:{id:{in:movementIds}},data:{unitCost}});
+   }
+   await tx.orderLine.update({where:{id:lineId},data:{lockedUnitCost:override}});
+   const audit=await tx.audit.create({data:{userId:user.id,action:override===null?'RESET_UNIT_COST':'SET_UNIT_COST',entity:'OrderLine',entityId:lineId}});
+   await tx.setting.create({data:{key:'unit-cost-audit:'+audit.id,value:{previous:line.lockedUnitCost?.toString()??null,next:override?.toString()??null,
+    receipts:line.movements.map(movement=>({id:movement.id,previous:movement.unitCost.toString()}))}}});
+   return {id:line.id};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
  async list(token:string,orderId:string) {
  await this.auth(token,'read');

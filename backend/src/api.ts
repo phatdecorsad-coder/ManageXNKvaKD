@@ -243,6 +243,8 @@ export class ApiController {
  @Delete('expenses/:id') async deleteExpense(@Headers('authorization') h:string,@Param('id') id:string){return accounting.changeExpense(await checkedToken(h),id);}
  @Post('expenses') async expense(@Headers('authorization') h:string,@Body() b:Parameters<AccountingService['expense']>[1]){return accounting.expense(await checkedToken(h),b);}
  @Get('expenses/total') async expenseTotal(@Headers('authorization') h:string,@Query('from') f:string,@Query('to') t:string){return accounting.expenseTotal(await checkedToken(h),f,t);}
+ @Put('costing/lines/:id/unit-cost') async setUnitCost(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return logistics.changeUnitCost(await checkedToken(h),id,b??{});}
+ @Delete('costing/lines/:id/unit-cost') async resetUnitCost(@Headers('authorization') h:string,@Param('id') id:string){return logistics.changeUnitCost(await checkedToken(h),id);}
  @Get('costing/:id') async costing(@Headers('authorization') h:string,@Param('id') id:string){return logistics.costing(await checkedToken(h),id);}
  @Get('logistics/:id') async listLogistics(@Headers('authorization') h:string,@Param('id') id:string){return logistics.list(await checkedToken(h),id);}
  @Put('logistics/:id') async updateLogistics(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Parameters<LogisticsService['updateExpense']>[2]){return logistics.updateExpense(await checkedToken(h),id,b);}

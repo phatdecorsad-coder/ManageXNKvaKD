@@ -13,6 +13,7 @@ type Cost={
  taxInput:Record<string,string>|null;
  tax:{duty:string;vat:string;costTax:string}|null;
  landed:{total:string;unitCost:string};
+ unitCostOverride:string|null;
 };
 type Fee={id:string;date:string;description:string;amountVnd:string};
 const taxFields=[['customsValue','Trị giá tính thuế VNĐ'],['dutyRate','Thuế suất NK (%)'],['otherTax','Thuế khác VNĐ'],['vatRate','VAT (%)'],['nonDeductibleVat','VAT không khấu trừ VNĐ']] as const;
@@ -32,6 +33,7 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
  const [line,setLine]=useState<Cost|null>(null),[tax,setTax]=useState<Record<string,string>>({});
  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
  const [taxEditor,setTaxEditor]=useState(false);
+ const [costEditor,setCostEditor]=useState<{row:Cost;value:string}|null>(null);
  const domestic=direction==='DOMESTIC'||direction==='DOMESTIC_PURCHASE';
  const logistics=mode==='Logistics',taxMode=mode==='Thuế NK';
  const order=orders.find(o=>o.id===id);
@@ -60,8 +62,18 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
  },[id,token,logistics,revision,taxMode,domestic]);
 
  function selectOrder(next:string){
-  setId(next);setTaxEditor(false);setLine(null);setFeeOpen(false);setFeeId('');setFee(emptyFee);
+  setId(next);setCostEditor(null);setTaxEditor(false);setLine(null);setFeeOpen(false);setFeeId('');setFee(emptyFee);
   setCosts([]);setFees([]);setError('');setNotice('');
+ }
+ async function saveUnitCost(event:FormEvent){
+  event.preventDefault();
+  if(!costEditor||busy)return;
+  setBusy(true);setError('');setNotice('');
+  try{
+   await request('costing/lines/'+costEditor.row.lineId+'/unit-cost',token,{unitCost:costEditor.value},'PUT',true);
+   setCostEditor(null);setNotice('Đã lưu giá vốn đơn vị.');setRevision(value=>value+1);
+  }catch(error){setError(message(error))}
+  finally{setBusy(false)}
  }
  function editTax(cost:Cost){
   setLine(cost);setError('');setNotice('');
@@ -80,8 +92,8 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
   catch(e){setError(message(e))}
   finally{setBusy(false)}
  }
- function remove(path:string,label:string){
-  const warning=canDelete?' Giá vốn dự kiến sẽ thay đổi. Giá vốn đã ghi trên phiếu kho vẫn được giữ.':'';
+ function remove(path:string,label:string,confirmation?:string){
+  const warning=confirmation??(canDelete?' Giá vốn dự kiến sẽ thay đổi. Giá vốn đã ghi trên phiếu kho vẫn được giữ.':'');
   if(busy||!window.confirm('Xóa '+label+'?'+warning))return;
   void mutate(async()=>{
    await request(path,token,undefined,'DELETE',true);
@@ -116,7 +128,7 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
  return <div className="panel">
   <ExportButtons name={mode+'-'+(order?.code??'')} scope="Đơn hàng đã chọn" rows={logistics?
    [['Ngày','Nội dung','Chi phí VNĐ'],...fees.map(f=>[f.date,f.description,f.amountVnd])]:taxMode&&domestic?[['Nội dung','Số tiền (VNĐ)','Ghi chú'],...(order?orderSummary(order):[])]:[columns,...costRows]}/>
-  {error&&!line&&!feeOpen&&<p role="alert">{error}</p>}
+  {error&&!line&&!costEditor&&!feeOpen&&<p role="alert">{error}</p>}
   {notice&&<p role="status">{notice}</p>}
   {(logistics||taxMode)&&<label>Loại đơn<select aria-label="Loại đơn" value={direction} disabled={busy} onChange={e=>{setDirection(e.target.value);setOrders([]);selectOrder('');setPage(1)}}>
    {Object.entries(labels).filter(([key])=>logistics||key!=='EXPORT').map(([key,label])=><option key={key} value={key}>{label}</option>)}
@@ -157,17 +169,30 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
   </section>}
   {id&&!logistics&&!(taxMode&&domestic)&&<>
    <div className="table-scroll"><table><thead><tr>
-    {columns.map(t=><th key={t}>{t}</th>)}{taxMode&&(canEdit||canDelete)&&<th>Thao tác</th>}
+    {columns.map(t=><th key={t}>{t}</th>)}{((taxMode&&(canEdit||canDelete))||(mode==='Giá vốn'&&canDelete))&&<th>Thao tác</th>}
    </tr></thead><tbody>
     {costs.map(row=><tr key={row.lineId}><td>{name(row.lineId)}</td>
      {[row.quantity,row.goods,row.logistics,row.tax?.duty,row.tax?.vat,row.tax?.costTax,row.landed.total,row.landed.unitCost].map((v,i)=><td key={i}>{fmt(v,i===0||i===7?4:2)}</td>)}
      <td>{row.tax?'Đã nhập':'Chưa nhập'}</td>
+     {mode==='Giá vốn'&&canDelete&&<td>
+      <button type="button" disabled={busy} onClick={()=>{setError('');setCostEditor({row,value:row.landed.unitCost})}}>Sửa giá vốn</button>{' '}
+      {row.unitCostOverride!=null&&<button type="button" disabled={busy} onClick={()=>remove('costing/lines/'+row.lineId+'/unit-cost','giá vốn đã nhập của '+name(row.lineId),' Hệ thống sẽ dùng lại giá vốn tính tự động.')}>Xóa giá vốn đã nhập</button>}
+     </td>}
      {(canEdit||canDelete)&&taxMode&&<td>
       {canEdit&&<button type="button" disabled={busy} onClick={()=>editTax(row)}>{row.tax?'Sửa thuế':'Nhập thuế'}</button>}{' '}
       {row.tax&&<button type="button" disabled={busy} onClick={()=>remove('import-tax/'+row.lineId,'thuế nhập khẩu của '+name(row.lineId))}>Xóa thuế</button>}
      </td>}
     </tr>)}
    </tbody></table></div>
+   {costEditor&&<CatalogDialog title={'Sửa giá vốn · '+name(costEditor.row.lineId)} busy={busy} onClose={()=>{setCostEditor(null);setError('')}}>
+    <form onSubmit={saveUnitCost}>
+     {error&&<p role="alert">{error}</p>}
+     <label>Giá vốn đơn vị (VNĐ)<input required type="number" min="0" step="0.0001" value={costEditor.value}
+      onChange={event=>setCostEditor({...costEditor,value:event.target.value})}/></label>
+     <p>Giá vốn này cũng áp dụng cho các phiếu nhập cùng dòng hàng nếu kỳ kế toán còn mở và chưa có giao dịch kho phụ thuộc.</p>
+     <button disabled={busy}>Lưu giá vốn</button>
+    </form>
+   </CatalogDialog>}
    {line&&taxMode&&<CatalogDialog title={'Thuế nhập khẩu · '+name(line.lineId)} busy={busy} onClose={()=>setLine(null)}>
    <form onSubmit={saveTax}>{error&&<p role="alert">{error}</p>}
     {taxFields.map(([key,label])=><label key={key}>{label}
