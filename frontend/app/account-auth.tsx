@@ -15,7 +15,7 @@ export default function AccountAuth({session,onSession}:{session:Session|null;on
    <section className={styles.hero} aria-label="PHAT DECORS">
     <div className={styles.brand}>
      <img className={styles.logo} src="/phat-decors-logo.png" alt="PHAT DECORS" width={64} height={64}/>
-     <span aria-hidden="true">PHAT <b>DECORS</b></span>
+     <span className="company-wordmark company-wordmark-on-dark" aria-hidden="true">PHAT DECORS</span>
     </div>
     <h2>Thông minh trong vận hành.<br/>Bền vững trong năng lượng.</h2>
     <p>Quản lý thương mại, kho hàng, tài chính và nhân sự trên cùng một hệ thống.</p>
@@ -23,7 +23,7 @@ export default function AccountAuth({session,onSession}:{session:Session|null;on
    <form className={styles.card} onSubmit={submit} aria-labelledby="auth-title">
     <div className={styles.identity}>
      <span className={styles.mark} aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M5 15a7 7 0 0 1 11-6M3 8l2 2m6-8v3m7 0-2 3M2 15h2M11 20l9-8 9 8M14 18v10h12V18m-10 3a7 7 0 0 1 8 0m-6 3a3.5 3.5 0 0 1 4 0"/></svg></span>
-     <span>PHAT <b>DECORS</b></span>
+     <span className="company-wordmark company-wordmark-on-dark">PHAT DECORS</span>
     </div>
     <h1 id="auth-title">{title}</h1>
     <p className={styles.intro}>{forced?'Thiết lập mật khẩu mới để tiếp tục.':mode==='register'?'Tạo tài khoản để gửi yêu cầu phê duyệt.':mode==='forgot'?'Gửi yêu cầu hỗ trợ đến quản trị viên.':'Chào mừng bạn trở lại ManageXNKvaKD.'}</p>

@@ -150,8 +150,15 @@
  background:transparent;border:0;padding:4px 0;color:var(--ink);font-weight:820;
  font-size:1.05rem;white-space:nowrap;letter-spacing:-.025em
 }
-.navbar-brand span {color:#b85a18}
-.dark .navbar-brand span {color:#ffab64}
+.company-wordmark {
+ color:#b91c1c;
+ text-shadow:0 1px 1px #7f1d1d38,0 2px 4px #ef444438;
+}
+.dark .company-wordmark,.sidebar .company-wordmark,.office-welcome .company-wordmark,
+.company-wordmark.company-wordmark-on-dark {
+ color:#ff7777;
+ text-shadow:0 1px 2px #450a0a,0 2px 5px #dc262673;
+}
 .navbar-search {position:relative;flex:1;min-width:140px;max-width:380px}
 .navbar-search-field {
  display:flex;align-items:center;gap:3px;padding:0 3px 0 0;background:var(--field);
