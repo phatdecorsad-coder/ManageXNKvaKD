@@ -42,12 +42,11 @@
 }
 .logo {
   display: block;
-  width: 62px;
-  height: 62px;
+  width: 72px;
+  height: 72px;
   flex: none;
   object-fit: contain;
-  border-radius: 9px;
-  background: #fff;
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 5px #ffd9b366);
 }
 .hero h2 {
   color: inherit;
@@ -150,7 +149,7 @@
   .screen { padding: 25px 20px; background-position: 42% center; }
   .layout { grid-template-columns: minmax(0, 440px); justify-content: center; gap: 20px; }
   .brand { margin-bottom: 0; }
-  .logo { width: 49px; height: 49px; }
+  .logo { width: 58px; height: 58px; }
   .hero h2, .hero p { display: none; }
   .card { border-radius: 21px 21px 21px 7px; }
 }

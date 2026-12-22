@@ -14,7 +14,7 @@ export default function AccountAuth({session,onSession}:{session:Session|null;on
   <div className={styles.layout}>
    <section className={styles.hero} aria-label="PHAT DECORS">
     <div className={styles.brand}>
-     <img className={styles.logo} src="/phat-decors-logo.png" alt="PHAT DECORS" width={64} height={64}/>
+     <img className={styles.logo} src="/phat-decors-logo.png" alt="PHAT DECORS" width={72} height={72}/>
      <span className="company-wordmark company-wordmark-on-dark" aria-hidden="true">PHAT DECORS</span>
     </div>
     <h2>Thông minh trong vận hành.<br/>Bền vững trong năng lượng.</h2>
