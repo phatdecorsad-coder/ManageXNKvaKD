@@ -81,6 +81,31 @@ export class OfficeService{
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
  }
  async departments(token:string){const u=await this.actor(token);return this.db.officeDepartment.findMany({where:u.role==='ADMIN'?{}:{active:true,members:{some:{userId:u.id,approved:true}}},orderBy:{code:'asc'}})}
+ async employeeDirectory(token:string){
+  const admin=await this.actor(token);
+  if(admin.role!=='ADMIN')throw new ForbiddenException();
+  return this.db.$transaction(async tx=>{
+   const departments=await tx.officeDepartment.findMany({
+    select:{id:true,code:true,name:true,active:true,members:{
+     select:{id:true,userId:true,employeeCode:true,employeeName:true,manager:true,approved:true,hourlyRate:true,
+      user:{select:{email:true,active:true}}},orderBy:[{employeeCode:'asc'},{id:'asc'}],
+    }},orderBy:{code:'asc'},
+   });
+   const prefix='office-profile:';
+   const keys=[...new Set(departments.flatMap(department=>department.members.map(member=>prefix+member.userId)))];
+   const profiles:Record<string,{avatar?:string;bio?:string}>={};
+   for(let i=0;i<keys.length;i+=500){
+    const rows=await tx.setting.findMany({where:{key:{in:keys.slice(i,i+500)}},select:{key:true,value:true}});
+    for(const {key,value} of rows){
+     const item=value as {avatar?:unknown;bio?:unknown}|null;
+     const avatar=typeof item?.avatar==='string'&&/^data:image\/(png|jpeg);base64,/.test(item.avatar)?item.avatar:undefined;
+     const bio=typeof item?.bio==='string'?item.bio:undefined;
+     profiles[key.slice(prefix.length)]={avatar,bio};
+    }
+   }
+   return {departments,profiles};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,timeout:20000});
+ }
  async saveDepartment(token:string,b:Record<string,unknown>){const u=await this.actor(token);if(u.role!=='ADMIN')throw new ForbiddenException();const code=field(b.code,40),name=field(b.name);if(typeof b.active!=='boolean')throw new BadRequestException();const active=b.active;return this.db.$transaction(async tx=>{const d=await tx.officeDepartment.upsert({where:{code},create:{code,name,active},update:{name,active}});await tx.audit.create({data:{userId:u.id,action:'SAVE',entity:'OfficeDepartment',entityId:d.id}});return d})}
  async members(token:string,departmentId:string){const u=await this.actor(token);const d=await this.db.officeDepartment.findUnique({where:{id:departmentId}});if(!d)throw new ForbiddenException();const own=await this.db.officeMembership.findUnique({where:{userId_departmentId:{userId:u.id,departmentId}}});if(u.role!=='ADMIN'&&(!d.active||!own?.approved))throw new ForbiddenException();const rows=await this.db.officeMembership.findMany({where:{departmentId,...(u.role==='ADMIN'||own?.manager?{}:{userId:u.id})},orderBy:{employeeCode:'asc'},include:{user:{select:{email:true,active:true}}}});return rows.map(({hourlyRate,...row})=>u.role==='ADMIN'?{...row,hourlyRate,isSelf:row.userId===u.id}:{...row,isSelf:row.userId===u.id})}
  async saveMember(token:string,b:Record<string,unknown>){

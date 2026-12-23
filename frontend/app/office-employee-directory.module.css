@@ -1,0 +1,19 @@
+.directory { display:grid; gap:16px; min-width:0; }
+.heading,.actions,.cardFooter { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.heading,.cardFooter { justify-content:space-between; }
+.directory .heading :is(h2,h3,p) { margin:0; }
+.directory .heading p { margin-top:4px; font-size:.84rem; }
+.filters { display:grid; grid-template-columns:1fr 1.5fr; gap:12px; }
+.department { border:1px solid var(--border); border-radius:12px; padding:14px; background:var(--bg); }
+.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr)); gap:12px; list-style:none; margin:12px 0 0; padding:0; }
+.card { display:grid; grid-template-rows:auto 1fr auto auto; gap:9px; min-width:0; padding:13px; border:1px solid var(--border); border-radius:10px; background:var(--panel); overflow-wrap:anywhere; }
+.identity { display:flex; gap:10px; align-items:center; }
+.identity img,.initials { width:52px; height:52px; flex:0 0 52px; border:1px solid var(--border); border-radius:50%; object-fit:cover; }
+.initials { display:grid; place-items:center; color:var(--accent); background:var(--soft); font-weight:750; }
+.card .profile { margin:0; padding:2px 0; text-align:left; background:transparent; border-color:transparent; font-size:1rem; font-weight:750; }
+.card :is(.meta,.bio) { margin:0; }
+.identity p { margin:3px 0 0; font-size:.83rem; }
+.card .bio { white-space:pre-wrap; color:var(--ink); max-height:140px; overflow:auto; }
+.card .meta { font-size:.82rem; }
+.cardFooter { border-top:1px solid var(--border); padding-top:5px; }
+@media(max-width:640px) { .filters { grid-template-columns:1fr; gap:2px; } }

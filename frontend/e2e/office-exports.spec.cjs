@@ -143,7 +143,22 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  await expect(attendancePage.getByRole('heading',{name:/Nguyễn Thị Mai/})).toBeVisible();
  await attendancePage.close();
  await page.getByRole('link',{name:/Quản lý văn phòng/}).click();
+ const secondDepartment=await post('office/departments',{code:'ZZ-PROFILE-'+runId,name:'Bộ phận phối hợp',active:true});
+ await post('office/members',{departmentId:secondDepartment.id,userId:employee.id,employeeCode:'NV-PHOI',employeeName:'Nguyễn Thị Mai',approved:true,manager:false,hourlyRate:'32000'});
+ const employeeLogin=await request.post(api+'auth/login',{data:{email:employeeEmail,password}});
+ const employeeToken=(await employeeLogin.json()).token;
+ const blockedDirectory=await request.get(api+'office/employee-directory',{headers:{Authorization:'Bearer '+employeeToken}});
+ expect(blockedDirectory.status()).toBe(403);
  await officeNav.getByRole('link',{name:'Phòng ban và nhân viên',exact:true}).click();
+ await expect(page.getByRole('combobox',{name:'Phòng ban',exact:true})).toHaveValue('');
+ for(const name of [department.name,secondDepartment.name]){
+  const group=page.getByRole('region',{name,exact:true});
+  await expect(group.getByRole('img',{name:'Ảnh đại diện của Nguyễn Thị Mai'})).toBeVisible();
+  await expect(group.getByText('Hồ sơ kiểm thử',{exact:true})).toBeVisible();
+ }
+ await page.getByRole('searchbox',{name:'Tìm nhân viên'}).fill('ho so kiem thu');
+ await expect(page.getByRole('region',{name:secondDepartment.name,exact:true})).toBeVisible();
+
  await page.getByRole('combobox',{name:'Phòng ban',exact:true}).selectOption(department.id);
  await page.getByRole('button',{name:'Nguyễn Thị Mai',exact:true}).click();
  const profileDialog=page.getByRole('dialog',{name:'Nguyễn Thị Mai'});

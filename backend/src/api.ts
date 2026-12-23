@@ -141,6 +141,7 @@ export class ApiController {
  @Get('office/departments/:id/shifts') async officeShifts(@Headers('authorization') h:string,@Param('id') id:string,@Query('from') from:string,@Query('to') to:string){return office.shifts(await checkedModule(h,'schedule'),id,from,to);}
  @Post('office/shifts') async officeRegisterShift(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.registerShift(await checkedModule(h,'schedule'),b);}
 
+ @Get('office/employee-directory') async officeEmployeeDirectory(@Headers('authorization') h:string){return office.employeeDirectory(await checkedToken(h));}
  @Get('office/departments') async officeDepartments(@Headers('authorization') h:string){return office.departments(await checkedToken(h));}
  @Post('office/departments') async officeSaveDepartment(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveDepartment(await checkedToken(h),b);}
  @Get('office/departments/:id/members') async officeMembers(@Headers('authorization') h:string,@Param('id') id:string){return office.members(await checkedToken(h),id);}
