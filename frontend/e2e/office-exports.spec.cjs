@@ -68,10 +68,33 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  await page.context().grantPermissions(['geolocation']);
  await page.context().setGeolocation({latitude:10.8,longitude:106.7,accuracy:10});
  const employeePage=await page.context().newPage();
+ await employeePage.addInitScript(()=>{
+  navigator.mediaDevices.getUserMedia=async()=>{
+   const canvas=document.createElement('canvas');
+   canvas.width=320;canvas.height=240;
+   const context=canvas.getContext('2d');
+   const stream=canvas.captureStream();
+   function render(){
+    if(stream.getVideoTracks()[0].readyState==='ended')return;
+    context.fillStyle='#17456d';context.fillRect(0,0,320,240);
+    requestAnimationFrame(render);
+   }
+   render();
+   return stream;
+  };
+ });
+ await employeePage.route('https://www.openstreetmap.org/export/embed.html?*',route=>route.fulfill({body:'Bản đồ kiểm thử'}));
  await openOffice(employeePage,employeeEmail);
  await employeePage.getByRole('navigation',{name:'Chức năng văn phòng'}).getByRole('link',{name:'Chấm công',exact:true}).click();
  await employeePage.getByRole('button',{name:'Chấm công bằng camera',exact:true}).click();
  await expect(employeePage.getByText(/Đã lấy GPS.*Ngoài lịch/)).toBeVisible();
+ await employeePage.waitForFunction(()=>document.querySelector('video')?.videoWidth===320);
+ await page.context().setGeolocation({latitude:10.81,longitude:106.71,accuracy:12});
+ await employeePage.getByRole('button',{name:'Chụp ảnh',exact:true}).click();
+ await expect(employeePage.getByAltText('Ảnh chấm công xem trước')).toBeVisible();
+ await expect(employeePage.getByText(/Giờ chụp \d{2}:\d{2}:\d{2}/)).toBeVisible();
+ await expect(employeePage.getByText('10.810000, 106.710000 · ±12 m')).toBeVisible();
+ await expect(employeePage.getByTitle('Bản đồ vị trí chấm công')).toHaveAttribute('src',/marker=10\.81%2C106\.71/);
  await employeePage.getByRole('button',{name:'Xem bảng chấm công'}).click();
  await employeePage.getByLabel('Tháng',{exact:true}).fill(month);
  await employeePage.getByRole('button',{name:'Sửa chấm công',exact:true}).click();
