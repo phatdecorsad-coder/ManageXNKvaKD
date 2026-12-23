@@ -1,0 +1,1 @@
+ALTER TABLE "OfficeTask" ALTER COLUMN "assigneeId" DROP NOT NULL;
