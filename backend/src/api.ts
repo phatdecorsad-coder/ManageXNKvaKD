@@ -73,6 +73,10 @@ export class ApiController {
  @Post('office/teams') async officeSaveTeam(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveTeam(await checkedModule(h,'tasks'),b);}
  @Post('office/teams/:id/members') async officeAddTeamMember(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.addTeamMember(await checkedModule(h,'tasks'),id,b);}
  @Get('office/departments/:id/teams') async officeTeams(@Headers('authorization') h:string,@Param('id') id:string){return office.teams(await checkedModule(h,'tasks'),id);}
+ @Get('office/task-board') async officeTaskBoard(@Headers('authorization') h:string){return office.taskBoard(await checkedModule(h,'tasks'));}
+ @Post('office/tasks/departments') async officeDepartmentTasks(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.createDepartmentTasks(await checkedModule(h,'tasks'),b);}
+ @Put('office/tasks/:id') async officeUpdateTask(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.updateTask(await checkedModule(h,'tasks'),id,b);}
+ @Delete('office/tasks/:id') async officeDeleteTask(@Headers('authorization') h:string,@Param('id') id:string){return office.updateTask(await checkedModule(h,'tasks'),id);}
  @Post('office/tasks') async officeCreateTask(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.createTask(await checkedModule(h,'tasks'),b);}
  @Get('office/departments/:id/tasks') async officeTasks(@Headers('authorization') h:string,@Param('id') id:string){return office.tasks(await checkedModule(h,'tasks'),id);}
  @Post('office/tasks/:id/status') async officeTaskStatus(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.taskStatus(await checkedModule(h,'tasks'),id,b);}

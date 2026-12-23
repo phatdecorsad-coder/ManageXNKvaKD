@@ -636,16 +636,149 @@ export class OfficeService{
  async saveTeam(token:string,b:Record<string,unknown>){const u=await this.actor(token),departmentId=field(b.departmentId),name=field(b.name);return this.db.$transaction(async tx=>{await fence(tx);await this.scope(tx,u,departmentId,true);const team=await tx.officeTeam.upsert({where:{departmentId_name:{departmentId,name}},create:{departmentId,name},update:{name}});await tx.audit.create({data:{userId:u.id,action:'SAVE',entity:'OfficeTeam',entityId:team.id}});return team},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
  async addTeamMember(token:string,teamId:string,b:Record<string,unknown>){const u=await this.actor(token),membershipId=field(b.membershipId);return this.db.$transaction(async tx=>{await fence(tx);const team=await tx.officeTeam.findUnique({where:{id:teamId}});if(!team)throw new ForbiddenException();await this.scope(tx,u,team.departmentId,true);const m=await tx.officeMembership.findUnique({where:{id:membershipId},include:{user:true}});if(!m?.approved||!m.user.active||m.departmentId!==team.departmentId)throw new BadRequestException('Thành viên không hợp lệ');const row=await tx.officeTeamMember.upsert({where:{teamId_membershipId:{teamId,membershipId}},create:{teamId,membershipId},update:{}});await tx.audit.create({data:{userId:u.id,action:'ADD_MEMBER',entity:'OfficeTeam',entityId:teamId}});return row},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
  async teams(token:string,departmentId:string){const u=await this.actor(token);const own=await this.scope(this.db,u,departmentId);return this.db.officeTeam.findMany({where:{departmentId,...(u.role==='ADMIN'||own?.manager?{}:{members:{some:{membership:{userId:u.id}}}})},include:{members:{select:{membership:{select:{id:true,employeeCode:true,employeeName:true}}}}},orderBy:{name:'asc'}})}
+ private taskFields(b:Record<string,unknown>){
+  const title=field(b.title,200),description=field(b.description,10000),dueAt=new Date(field(b.dueAt)),priority=b.priority;
+  if(!Number.isFinite(+dueAt)||(priority!=='LOW'&&priority!=='MEDIUM'&&priority!=='HIGH'))
+   throw new BadRequestException('Hạn hoặc ưu tiên không hợp lệ');
+  return {title,description,dueAt,priority};
+ }
+ private taskMemberships(tx:Prisma.TransactionClient,userId:string){
+  return tx.officeMembership.findMany({where:{userId,approved:true,department:{active:true}},select:{id:true,departmentId:true,manager:true},orderBy:{employeeCode:'asc'}});
+ }
+ async taskBoard(token:string){
+  const user=await this.actor(token),admin=user.role==='ADMIN';
+  const memberships=await this.taskMemberships(this.db,user.id);
+  if(!admin&&!memberships.length)throw new ForbiddenException();
+  const [departments,tasks,people]=await Promise.all([
+   this.db.officeDepartment.findMany({where:admin?{}:{active:true},select:{id:true,name:true,active:true},orderBy:{name:'asc'}}),
+   this.db.officeTask.findMany({where:admin?{}:{team:{department:{active:true}}},
+    include:{team:{select:{name:true,departmentId:true}},assignee:{select:{employeeName:true}},
+     collaborators:{where:{membershipId:{in:memberships.map(x=>x.id)}},select:{membershipId:true}}},
+    orderBy:[{dueAt:'asc'},{id:'asc'}]}),
+   admin||memberships.some(x=>x.manager)?this.db.officeMembership.findMany({
+    where:{approved:true,user:{active:true},department:{active:true}},select:{id:true,employeeName:true,departmentId:true},
+    orderBy:{employeeName:'asc'}}):Promise.resolve([]),
+  ]);
+  return {departments,people,memberships,tasks:tasks.map(({collaborators,...task})=>{
+   const own=memberships.find(x=>x.departmentId===task.team.departmentId);
+   const manage=admin||!!own?.manager;
+   const support=collaborators.length>0;
+   return {...task,manage,support,canStatus:manage||!!own&&(task.assigneeId===null||task.assigneeId===own.id),
+    canHelp:!!memberships.length&&!support&&task.status!=='DONE'&&(!own||!!task.assigneeId&&task.assigneeId!==own.id)};
+  })};
+ }
+ async createDepartmentTasks(token:string,b:Record<string,unknown>){
+  const user=await this.actor(token);
+  if(user.role!=='ADMIN')throw new ForbiddenException();
+  const data=this.taskFields(b);
+  if(data.dueAt<=new Date())throw new BadRequestException('Hạn công việc phải ở tương lai');
+  const ids=b.departmentIds==='ALL'?null:Array.isArray(b.departmentIds)?[...new Set(b.departmentIds.map(id=>field(id)))]:[];
+  return this.db.$transaction(async tx=>{
+   await fence(tx);
+   const departments=await tx.officeDepartment.findMany({where:{active:true,...(ids?{id:{in:ids}}:{})},orderBy:{id:'asc'}});
+   if(!departments.length||ids&&departments.length!==ids.length)throw new BadRequestException('Chọn phòng ban đang hoạt động');
+   const created=[];
+   for(const department of departments){
+    const name='Phân công phòng ban';
+    const team=await tx.officeTeam.upsert({where:{departmentId_name:{departmentId:department.id,name}},
+     create:{departmentId:department.id,name},update:{}});
+    const task=await tx.officeTask.create({data:{...data,teamId:team.id,creatorId:user.id}});
+    const recipients=await tx.officeMembership.findMany({where:{departmentId:department.id,approved:true,userId:{not:user.id},user:{active:true}},select:{userId:true}});
+    if(recipients.length)await tx.officeNotification.createMany({data:recipients.map(({userId})=>({userId,kind:'TASK_ASSIGNED',title:'Phòng ban có công việc mới',entityId:task.id}))});
+    await tx.audit.create({data:{userId:user.id,action:'CREATE',entity:'OfficeTask',entityId:task.id}});
+    created.push(task);
+   }
+   return {count:created.length};
+  },{timeout:30000,isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
+ async updateTask(token:string,id:string,input?:Record<string,unknown>){
+  const user=await this.actor(token);
+  if(user.role!=='ADMIN')throw new ForbiddenException();
+  const data=input?this.taskFields(input):null;
+  return this.db.$transaction(async tx=>{
+   await fence(tx);
+   const task=await tx.officeTask.findUnique({where:{id}});
+   if(!task)throw new BadRequestException('Không tìm thấy công việc');
+   if(data){
+    const assigneeId=input?.assigneeId===undefined?task.assigneeId:input.assigneeId===null?null:field(input.assigneeId);
+    if(assigneeId&&assigneeId!==task.assigneeId){
+     const [team,member]=await Promise.all([
+      tx.officeTeam.findUnique({where:{id:task.teamId}}),
+      tx.officeMembership.findUnique({where:{id:assigneeId},include:{user:true,department:true}}),
+     ]);
+     if(!member?.approved||!member.user.active||!member.department.active||member.departmentId!==team?.departmentId)
+      throw new BadRequestException('Chọn người thực hiện thuộc phòng ban phụ trách');
+     await tx.officeTaskCollaborator.deleteMany({where:{taskId:id,membershipId:assigneeId}});
+     if(member.userId!==user.id)await tx.officeNotification.create({data:{userId:member.userId,kind:'TASK_ASSIGNED',title:'Bạn có công việc mới',entityId:id}});
+    }
+    await tx.officeTask.update({where:{id},data:{...data,assigneeId}});
+   }else{
+    await tx.officeDailyPlan.updateMany({where:{taskId:id},data:{taskId:null}});
+    await tx.officeTaskItem.deleteMany({where:{taskId:id}});
+    await tx.officeTaskComment.deleteMany({where:{taskId:id}});
+    await tx.officeTaskCollaborator.deleteMany({where:{taskId:id}});
+    await tx.officeNotification.deleteMany({where:{entityId:id,kind:'TASK_ASSIGNED'}});
+    await tx.officeTask.delete({where:{id}});
+   }
+   await tx.audit.create({data:{userId:user.id,action:data?'UPDATE':'DELETE',entity:'OfficeTask',entityId:id}});
+   return {ok:true};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
  async createTask(token:string,b:Record<string,unknown>){const u=await this.actor(token),teamId=field(b.teamId),assigneeId=field(b.assigneeId),title=field(b.title,200),description=field(b.description,10000),dueAt=new Date(field(b.dueAt)),priority=b.priority;if(!Number.isFinite(+dueAt)||dueAt<=new Date()||(priority!=='LOW'&&priority!=='MEDIUM'&&priority!=='HIGH'))throw new BadRequestException('Hạn hoặc ưu tiên không hợp lệ');return this.db.$transaction(async tx=>{await fence(tx);const team=await tx.officeTeam.findUnique({where:{id:teamId}});if(!team)throw new ForbiddenException();await this.scope(tx,u,team.departmentId,true);const m=await tx.officeTeamMember.findUnique({where:{teamId_membershipId:{teamId,membershipId:assigneeId}},include:{membership:{include:{user:true}}}});if(!m?.membership.approved||!m.membership.user.active||m.membership.departmentId!==team.departmentId)throw new BadRequestException('Người thực hiện không hợp lệ');const row=await tx.officeTask.create({data:{teamId,assigneeId,creatorId:u.id,title,description,dueAt,priority}});await tx.audit.create({data:{userId:u.id,action:'CREATE',entity:'OfficeTask',entityId:row.id}});if(m.membership.userId!==u.id)await tx.officeNotification.create({data:{userId:m.membership.userId,kind:'TASK_ASSIGNED',title:'Bạn có công việc mới',entityId:row.id}});return row},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
- async tasks(token:string,departmentId:string){const u=await this.actor(token),own=await this.scope(this.db,u,departmentId);return this.db.officeTask.findMany({where:{team:{departmentId},...(u.role==='ADMIN'||own?.manager?{}:{OR:[{assignee:{userId:u.id}},{collaborators:{some:{membership:{userId:u.id,approved:true}}}}]})},include:{assignee:{select:{employeeCode:true,employeeName:true}},team:{select:{name:true}}},orderBy:[{dueAt:'asc'},{id:'asc'}],take:500})}
- async taskStatus(token:string,id:string,b:Record<string,unknown>){const u=await this.actor(token),status=b.status;if(status!=='TODO'&&status!=='DOING'&&status!=='DONE')throw new BadRequestException('Trạng thái không hợp lệ');return this.db.$transaction(async tx=>{await fence(tx);const task=await tx.officeTask.findUnique({where:{id},include:{team:true,assignee:true}});if(!task)throw new ForbiddenException();const own=await this.scope(tx,u,task.team.departmentId);if(u.role!=='ADMIN'&&!own?.manager&&task.assignee.userId!==u.id)throw new ForbiddenException();if(task.status===status)return task;const row=await tx.officeTask.update({where:{id},data:{status}});await tx.audit.create({data:{userId:u.id,action:'STATUS:'+task.status+':'+status,entity:'OfficeTask',entityId:id}});return row},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
+ async tasks(token:string,departmentId:string){const u=await this.actor(token),own=await this.scope(this.db,u,departmentId);return this.db.officeTask.findMany({where:{team:{departmentId},...(u.role==='ADMIN'||own?.manager?{}:{OR:[{assigneeId:null},{assignee:{userId:u.id}},{collaborators:{some:{membership:{userId:u.id,approved:true}}}}]})},include:{assignee:{select:{employeeCode:true,employeeName:true}},team:{select:{name:true}}},orderBy:[{dueAt:'asc'},{id:'asc'}],take:500})}
+ async taskStatus(token:string,id:string,b:Record<string,unknown>){const u=await this.actor(token),status=b.status;if(status!=='TODO'&&status!=='DOING'&&status!=='DONE')throw new BadRequestException('Trạng thái không hợp lệ');return this.db.$transaction(async tx=>{await fence(tx);const task=await tx.officeTask.findUnique({where:{id},include:{team:true,assignee:true}});if(!task)throw new ForbiddenException();if(u.role!=='ADMIN'){const own=await this.scope(tx,u,task.team.departmentId);if(!own?.manager&&task.assigneeId!==null&&task.assignee?.userId!==u.id)throw new ForbiddenException();}if(task.status===status)return task;const row=await tx.officeTask.update({where:{id},data:{status}});await tx.audit.create({data:{userId:u.id,action:'STATUS:'+task.status+':'+status,entity:'OfficeTask',entityId:id}});return row},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
 
- private async taskAccess(tx:Prisma.TransactionClient,u:{id:string;role:string},id:string,manage=false){const t=await tx.officeTask.findUnique({where:{id},include:{team:true,assignee:true,collaborators:{include:{membership:true}}}});if(!t)throw new ForbiddenException();const own=await this.scope(tx,u,t.team.departmentId);const manager=u.role==='ADMIN'||!!own?.manager;if(!manager&&(manage||(t.assignee.userId!==u.id&&!t.collaborators.some(c=>c.membership.userId===u.id&&c.membership.approved))))throw new ForbiddenException();return t}
- async taskDetails(token:string,id:string){const u=await this.actor(token);return this.db.$transaction(async tx=>{await this.taskAccess(tx,u,id);const checklist=await tx.officeTaskItem.findMany({where:{taskId:id},orderBy:{id:'asc'}});const comments=await tx.officeTaskComment.findMany({where:{taskId:id},orderBy:{createdAt:'desc'},take:100});const collaborators=await tx.officeTaskCollaborator.findMany({where:{taskId:id},select:{membership:{select:{id:true,employeeCode:true,employeeName:true}}}});return {checklist,comments,collaborators,progress:checklist.length?Math.round(checklist.filter(x=>x.done).length*100/checklist.length):null}},{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead})}
- async taskDetailWrite(token:string,id:string,b:Record<string,unknown>){const u=await this.actor(token),action=b.action;return this.db.$transaction(async tx=>{await fence(tx);const t=await this.taskAccess(tx,u,id,action==='COLLABORATOR'||action==='ITEM');let result:unknown;if(action==='COLLABORATOR'){const membershipId=field(b.membershipId);const m=await tx.officeTeamMember.findUnique({where:{teamId_membershipId:{teamId:t.teamId,membershipId}},include:{membership:{include:{user:true}}}});if(!m?.membership.approved||!m.membership.user.active||m.membership.departmentId!==t.team.departmentId||membershipId===t.assigneeId)throw new BadRequestException('Người phối hợp không hợp lệ');result=await tx.officeTaskCollaborator.upsert({where:{taskId_membershipId:{taskId:id,membershipId}},create:{taskId:id,membershipId},update:{}})}else if(action==='ITEM'){result=await tx.officeTaskItem.create({data:{taskId:id,title:field(b.title,200)}})}else if(action==='TOGGLE'){const itemId=field(b.itemId);if(typeof b.done!=='boolean')throw new BadRequestException();const item=await tx.officeTaskItem.findUnique({where:{id:itemId}});if(item?.taskId!==id)throw new ForbiddenException();result=await tx.officeTaskItem.update({where:{id:itemId},data:{done:b.done}})}else if(action==='COMMENT'){result=await tx.officeTaskComment.create({data:{taskId:id,authorId:u.id,body:field(b.body,5000)}})}else throw new BadRequestException('Thao tác không hợp lệ');await tx.audit.create({data:{userId:u.id,action:String(action),entity:'OfficeTask',entityId:id}});return result},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
+ private async taskAccess(tx:Prisma.TransactionClient,u:{id:string;role:string},id:string){
+  const task=await tx.officeTask.findUnique({where:{id},include:{team:{include:{department:true}},collaborators:true}});
+  if(!task)throw new ForbiddenException();
+  if(u.role==='ADMIN')return task;
+  if(!task.team.department.active||!(await this.taskMemberships(tx,u.id)).length)throw new ForbiddenException();
+  return task;
+ }
+ async taskDetails(token:string,id:string){const u=await this.actor(token);return this.db.$transaction(async tx=>{await this.taskAccess(tx,u,id);const checklist=await tx.officeTaskItem.findMany({where:{taskId:id},orderBy:{id:'asc'}});const comments=await tx.officeTaskComment.findMany({where:{taskId:id},orderBy:{createdAt:'desc'},take:100});const collaborators=await tx.officeTaskCollaborator.findMany({where:{taskId:id},select:{membership:{select:{id:true,employeeCode:true,employeeName:true,departmentId:true}}}});return {checklist,comments,collaborators,progress:checklist.length?Math.round(checklist.filter(x=>x.done).length*100/checklist.length):null}},{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead})}
+ async taskDetailWrite(token:string,id:string,b:Record<string,unknown>){
+  const user=await this.actor(token),action=b.action;
+  return this.db.$transaction(async tx=>{
+   await fence(tx);
+   const task=await this.taskAccess(tx,user,id);
+   const memberships=await this.taskMemberships(tx,user.id);
+   const own=memberships.find(m=>m.departmentId===task.team.departmentId);
+   const manage=user.role==='ADMIN'||!!own?.manager;
+   const participating=manage||!!own&&(task.assigneeId===null||task.assigneeId===own.id)||
+    task.collaborators.some(c=>memberships.some(m=>m.id===c.membershipId));
+   let result:unknown;
+   if(action==='COLLABORATOR'||action==='JOIN'){
+    if(action==='COLLABORATOR'&&!manage)throw new ForbiddenException();
+    const membershipId=field(b.membershipId);
+    const member=await tx.officeMembership.findUnique({where:{id:membershipId},include:{user:true,department:true}});
+    if(action==='JOIN'&&(member?.userId!==user.id||task.status==='DONE'))throw new ForbiddenException();
+    if(!member?.approved||!member.user.active||!member.department.active||membershipId===task.assigneeId)
+     throw new BadRequestException('Người phối hợp không hợp lệ');
+    result=await tx.officeTaskCollaborator.upsert({where:{taskId_membershipId:{taskId:id,membershipId}},create:{taskId:id,membershipId},update:{}});
+   }else if(action==='REMOVE_COLLABORATOR'){
+    if(!manage)throw new ForbiddenException();
+    result=await tx.officeTaskCollaborator.deleteMany({where:{taskId:id,membershipId:field(b.membershipId)}});
+   }else if(action==='ITEM'){
+    if(!manage)throw new ForbiddenException();
+    result=await tx.officeTaskItem.create({data:{taskId:id,title:field(b.title,200)}});
+   }else if(action==='TOGGLE'){
+    if(!participating)throw new ForbiddenException();
+    const itemId=field(b.itemId);
+    if(typeof b.done!=='boolean')throw new BadRequestException();
+    const item=await tx.officeTaskItem.findUnique({where:{id:itemId}});
+    if(item?.taskId!==id)throw new ForbiddenException();
+    result=await tx.officeTaskItem.update({where:{id:itemId},data:{done:b.done}});
+   }else if(action==='COMMENT'){
+    result=await tx.officeTaskComment.create({data:{taskId:id,authorId:user.id,body:field(b.body,5000)}});
+   }else throw new BadRequestException('Thao tác không hợp lệ');
+   await tx.audit.create({data:{userId:user.id,action:String(action),entity:'OfficeTask',entityId:id}});
+   return result;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
+
 
  async dailyPlans(token:string,departmentId:string,fromValue:string,toValue:string){const u=await this.actor(token),from=validDay(fromValue),to=validDay(toValue);if(to<from||(+new Date(to)-+new Date(from))/86400000>92)throw new BadRequestException('Khoảng ngày không hợp lệ');return this.db.$transaction(async tx=>{const own=await this.scope(tx,u,departmentId);return tx.officeDailyPlan.findMany({where:{day:{gte:from,lte:to},membership:{departmentId,...(u.role==='ADMIN'||own?.manager?{}:{userId:u.id})}},include:{membership:{select:{employeeCode:true,employeeName:true}},task:{select:{id:true,title:true}}},orderBy:[{day:'asc'},{createdAt:'asc'}],take:1000})},{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead})}
- async saveDailyPlan(token:string,b:Record<string,unknown>){const u=await this.actor(token),membershipId=field(b.membershipId),day=validDay(b.day),title=field(b.title,200),status=b.status;const optional=(v:unknown,max:number)=>v===undefined||v===''?'':field(v,max);const notes=optional(b.notes,5000),result=optional(b.result,5000),taskId=optional(b.taskId,120)||null,id=optional(b.id,120),dueAt=b.dueAt?new Date(field(b.dueAt)):null;if(status!=='TODO'&&status!=='DOING'&&status!=='DONE'||dueAt&&!Number.isFinite(+dueAt))throw new BadRequestException('Trạng thái hoặc hạn không hợp lệ');return this.db.$transaction(async tx=>{await fence(tx);const m=await tx.officeMembership.findUnique({where:{id:membershipId}});if(!m?.approved||m.userId!==u.id)throw new ForbiddenException();await this.scope(tx,u,m.departmentId);if(taskId){const task=await this.taskAccess(tx,u,taskId);if(task.team.departmentId!==m.departmentId||task.assigneeId!==m.id&&!task.collaborators.some(x=>x.membershipId===m.id))throw new ForbiddenException()}const data={membershipId,day,title,notes,result,status,taskId,dueAt};if(id){const old=await tx.officeDailyPlan.findUnique({where:{id}});if(old?.membershipId!==membershipId)throw new ForbiddenException()}const row=id?await tx.officeDailyPlan.update({where:{id},data}):await tx.officeDailyPlan.create({data});await tx.audit.create({data:{userId:u.id,action:id?'UPDATE':'CREATE',entity:'OfficeDailyPlan',entityId:row.id}});return row},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
+ async saveDailyPlan(token:string,b:Record<string,unknown>){const u=await this.actor(token),membershipId=field(b.membershipId),day=validDay(b.day),title=field(b.title,200),status=b.status;const optional=(v:unknown,max:number)=>v===undefined||v===''?'':field(v,max);const notes=optional(b.notes,5000),result=optional(b.result,5000),taskId=optional(b.taskId,120)||null,id=optional(b.id,120),dueAt=b.dueAt?new Date(field(b.dueAt)):null;if(status!=='TODO'&&status!=='DOING'&&status!=='DONE'||dueAt&&!Number.isFinite(+dueAt))throw new BadRequestException('Trạng thái hoặc hạn không hợp lệ');return this.db.$transaction(async tx=>{await fence(tx);const m=await tx.officeMembership.findUnique({where:{id:membershipId}});if(!m?.approved||m.userId!==u.id)throw new ForbiddenException();await this.scope(tx,u,m.departmentId);if(taskId){const task=await this.taskAccess(tx,u,taskId);if(task.team.departmentId!==m.departmentId||task.assigneeId!==null&&task.assigneeId!==m.id&&!task.collaborators.some(x=>x.membershipId===m.id))throw new ForbiddenException()}const data={membershipId,day,title,notes,result,status,taskId,dueAt};if(id){const old=await tx.officeDailyPlan.findUnique({where:{id}});if(old?.membershipId!==membershipId)throw new ForbiddenException()}const row=id?await tx.officeDailyPlan.update({where:{id},data}):await tx.officeDailyPlan.create({data});await tx.audit.create({data:{userId:u.id,action:id?'UPDATE':'CREATE',entity:'OfficeDailyPlan',entityId:row.id}});return row},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
 
  async myProfile(token:string){
   const user=await this.actor(token);
