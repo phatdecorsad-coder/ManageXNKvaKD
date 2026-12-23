@@ -20,7 +20,8 @@ export function BusinessDashboard({token,role,navigate}:{token:string;role:strin
 
 export default function Dashboard(props:{token:string;role:string;navigate:(page:string)=>void}){
  const allowed=['ADMIN','DIRECTOR','ACCOUNTANT'].includes(props.role);
- return <><OfficeCarousel key={props.token} token={props.token} admin={props.role==='ADMIN'} title="Ảnh PHAT DECORS" dashboard/>
+ return <><OfficeCarousel key={props.token} token={props.token} admin={props.role==='ADMIN'}
+  title={<>Ảnh <span className="company-wordmark company-wordmark-on-dark">PHAT DECORS</span></>} dashboard/>
  {allowed?<><FinanceDashboard token={props.token} navigate={props.navigate}/><details open className="panel finance-business">
   <summary>Mua hàng, doanh thu, công nợ và tồn kho</summary>
   <BusinessDashboard {...props}/>
