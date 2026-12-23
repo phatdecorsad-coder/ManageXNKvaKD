@@ -1,3 +1,4 @@
+import {assignMemberships} from './office-membership';
 import {randomUUID} from 'node:crypto';
 import {cashPost} from './cash';
 import {periodGuard,monthOf} from './period';
@@ -82,7 +83,21 @@ export class OfficeService{
  async departments(token:string){const u=await this.actor(token);return this.db.officeDepartment.findMany({where:u.role==='ADMIN'?{}:{active:true,members:{some:{userId:u.id,approved:true}}},orderBy:{code:'asc'}})}
  async saveDepartment(token:string,b:Record<string,unknown>){const u=await this.actor(token);if(u.role!=='ADMIN')throw new ForbiddenException();const code=field(b.code,40),name=field(b.name);if(typeof b.active!=='boolean')throw new BadRequestException();const active=b.active;return this.db.$transaction(async tx=>{const d=await tx.officeDepartment.upsert({where:{code},create:{code,name,active},update:{name,active}});await tx.audit.create({data:{userId:u.id,action:'SAVE',entity:'OfficeDepartment',entityId:d.id}});return d})}
  async members(token:string,departmentId:string){const u=await this.actor(token);const d=await this.db.officeDepartment.findUnique({where:{id:departmentId}});if(!d)throw new ForbiddenException();const own=await this.db.officeMembership.findUnique({where:{userId_departmentId:{userId:u.id,departmentId}}});if(u.role!=='ADMIN'&&(!d.active||!own?.approved))throw new ForbiddenException();const rows=await this.db.officeMembership.findMany({where:{departmentId,...(u.role==='ADMIN'||own?.manager?{}:{userId:u.id})},orderBy:{employeeCode:'asc'},include:{user:{select:{email:true,active:true}}}});return rows.map(({hourlyRate,...row})=>u.role==='ADMIN'?{...row,hourlyRate,isSelf:row.userId===u.id}:{...row,isSelf:row.userId===u.id})}
- async saveMember(token:string,b:Record<string,unknown>){const u=await this.actor(token);if(u.role!=='ADMIN')throw new ForbiddenException();const userId=field(b.userId),departmentId=field(b.departmentId),employeeCode=field(b.employeeCode,40),employeeName=field(b.employeeName);if(typeof b.manager!=='boolean'||typeof b.approved!=='boolean'||typeof b.hourlyRate!=='string'||!/^\d{1,12}(\.\d{1,2})?$/.test(b.hourlyRate))throw new BadRequestException('Quyền hoặc đơn giá không hợp lệ');const data={employeeCode,employeeName,manager:b.manager,approved:b.approved,hourlyRate:new Prisma.Decimal(b.hourlyRate)};return this.db.$transaction(async tx=>{const m=await tx.officeMembership.upsert({where:{userId_departmentId:{userId,departmentId}},create:{userId,departmentId,...data},update:data});await tx.audit.create({data:{userId:u.id,action:'SAVE',entity:'OfficeMembership',entityId:m.id}});return m})}
+ async saveMember(token:string,b:Record<string,unknown>){
+  const admin=await this.actor(token);
+  if(admin.role!=='ADMIN')throw new ForbiddenException();
+  const userId=field(b.userId);
+  return this.db.$transaction(async tx=>(await assignMemberships(tx,admin.id,userId,[b],false))[0]);
+ }
+ async accountMemberships(token:string,userId:string,input?:Record<string,unknown>){
+  const admin=await this.actor(token);
+  if(admin.role!=='ADMIN')throw new ForbiddenException();
+  if(!input)return this.db.officeMembership.findMany({
+   where:{userId},include:{department:{select:{id:true,name:true,active:true}}},orderBy:{department:{name:'asc'}},
+  });
+  return this.db.$transaction(tx=>assignMemberships(tx,admin.id,userId,input.memberships,true),
+   {isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:20000});
+ }
 
  private async scope(tx:Prisma.TransactionClient,u:{id:string;role:string},departmentId:string,write=false){
  const d=await tx.officeDepartment.findUnique({where:{id:departmentId}});const own=await tx.officeMembership.findUnique({where:{userId_departmentId:{userId:u.id,departmentId}}});
@@ -373,6 +388,48 @@ export class OfficeService{
   if(!['ADMIN','ACCOUNTANT'].includes(user.role))throw new ForbiddenException();
   return user;
  }
+ async peopleSummary(token:string,month:string,kind:'attendance'|'payroll',personId?:string){
+  const actor=await this.actor(token);
+  const privileged=actor.role==='ADMIN'||actor.role==='ACCOUNTANT';
+  if(personId&&personId!==actor.id&&!privileged)throw new ForbiddenException();
+  const {start,end}=attendancePeriod(month);
+  const person=personId||actor.id;
+  return this.db.$transaction(async tx=>{
+   const people=privileged?await tx.user.findMany({
+    where:{officeMemberships:{some:{}}},select:{id:true,email:true},orderBy:{email:'asc'},
+   }):[];
+   const memberships=await tx.officeMembership.findMany({where:{userId:person},
+    include:{department:{select:{name:true}}},orderBy:{department:{name:'asc'}}});
+   if(kind==='attendance'){
+    const records=await tx.officeAttendance.groupBy({by:['membershipId','status'],
+     where:{membership:{userId:person},actualIn:{gte:start,lt:end}},_count:{_all:true},_sum:{paidMinutes:true}});
+    const rows=memberships.map(member=>{
+     const groups=records.filter(row=>row.membershipId===member.id);
+     return {department:member.department.name,employeeName:member.employeeName,employeeCode:member.employeeCode,
+      records:groups.reduce((n,row)=>n+row._count._all,0),minutes:groups.find(row=>row.status==='APPROVED')?._sum.paidMinutes??0,
+      pending:groups.filter(row=>['OPEN','OPEN_PENDING','PENDING'].includes(row.status)).reduce((n,row)=>n+row._count._all,0)};
+    });
+    return {people,rows,totals:{records:rows.reduce((n,row)=>n+row.records,0),minutes:rows.reduce((n,row)=>n+row.minutes,0),
+     pending:rows.reduce((n,row)=>n+row.pending,0)}};
+   }
+   const rows=[];
+   for(const member of memberships){
+    const period=await tx.officePayrollPeriod.findUnique({where:{departmentId_month:{departmentId:member.departmentId,month}},
+     include:{payslips:{where:{membershipId:member.id},include:{payments:{select:{amount:true}}}}}});
+    const slip=period?.status==='FINALIZED'?period.payslips[0]:undefined;
+    if(period?.status==='FINALIZED'&&!slip)continue;
+    const preview=slip?undefined:(await this.calculatePayroll(tx,actor,member.departmentId,month,true,person))[0];
+    const salary=slip??preview;
+    if(!salary)continue;
+    const paid=slip?.payments.reduce((sum,payment)=>sum.plus(payment.amount),new Prisma.Decimal(0))??new Prisma.Decimal(0);
+    rows.push({department:member.department.name,employeeName:member.employeeName,employeeCode:member.employeeCode,
+     minutes:salary.minutes,net:salary.net,paid,finalized:!!slip,blocked:preview?.blocked??0});
+   }
+   return {people,rows,totals:{minutes:rows.reduce((n,row)=>n+row.minutes,0),
+    net:rows.reduce((n,row)=>n.plus(row.net),new Prisma.Decimal(0)),
+    paid:rows.reduce((n,row)=>n.plus(row.paid),new Prisma.Decimal(0))}};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,timeout:20000});
+ }
  async companyAttendance(token:string,month:string){
   await this.exportActor(token);
   const {start,end}=attendancePeriod(month);
@@ -591,7 +648,7 @@ export class OfficeService{
  async attendanceHistory(token:string,id:string){const u=await this.actor(token),a=await this.db.officeAttendance.findUnique({where:{id},include:{membership:true}});if(!a)throw new ForbiddenException();const own=await this.scope(this.db,u,a.membership.departmentId);if(u.role!=='ADMIN'&&!own?.manager&&a.membership.userId!==u.id)throw new ForbiddenException();const audits=await this.db.audit.findMany({where:{entity:'OfficeAttendance',entityId:id},orderBy:{createdAt:'desc'},take:100});const keys=audits.map(x=>'office-edit-history:'+x.id);const details=await this.db.setting.findMany({where:{key:{in:[...keys,'office-attendance-review:'+id,'office-edit-grant:'+id]}}});return {audits,details}}
 
  async payrollPolicy(token:string,b:Record<string,unknown>){const u=await this.actor(token);if(u.role!=='ADMIN')throw new ForbiddenException();const membershipId=field(b.membershipId),month=field(b.month,7);validDay(month+'-01');const money=(v:unknown)=>{if(typeof v!=='string'||!/^\d{1,12}(\.\d{1,2})?$/.test(v))throw new BadRequestException('Số tiền không hợp lệ');return new Prisma.Decimal(v)};const commission=money(b.commission),additions=money(b.additions),deductions=money(b.deductions);return this.db.$transaction(async tx=>{await fence(tx);const m=await tx.officeMembership.findUnique({where:{id:membershipId}});if(!m||commission.gt(m.hourlyRate))throw new BadRequestException('Hoa hồng vượt đơn giá');const p=await tx.officePayrollPeriod.findUnique({where:{departmentId_month:{departmentId:m.departmentId,month}}});if(p?.status==='FINALIZED')throw new BadRequestException('Kỳ lương đã chốt');const key='office-pay-policy:'+membershipId+':'+month,value={commission:commission.toString(),additions:additions.toString(),deductions:deductions.toString()};await tx.setting.upsert({where:{key},create:{key,value},update:{value}});await tx.audit.create({data:{userId:u.id,action:'PAY_POLICY',entity:'OfficeMembership',entityId:membershipId}});return value},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
- private async calculatePayroll(tx:Prisma.TransactionClient,u:{id:string;role:string},departmentId:string,month:string,companyExport=false){const own=companyExport?null:await this.scope(tx,u,departmentId);const admin=u.role==='ADMIN',manager=!!own?.manager;const start=bounds(month+'-01').start;const next=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),1)-25200000);const members=await tx.officeMembership.findMany({where:{departmentId,...(admin||manager||companyExport?{}:{userId:u.id})}});const results=[];for(const m of members){const candidates=await tx.officeAttendance.findMany({where:{membershipId:m.id,actualIn:{lt:new Date(+next+3600000)},OR:[{actualOut:null},{actualOut:{gt:new Date(+start-3600000)}}]}});const rows=candidates.filter(a=>(a.actualIn<next&&(!a.actualOut||a.actualOut>start))||(a.overtimeRate===null&&a.actualOut&&roundedTime(a.actualIn,'IN')*60000<+next&&roundedTime(a.actualOut,'OUT')*60000>+start));const needsAllocation=(a:typeof rows[number])=>a.overtimeRate===null&&!!a.actualOut&&(dayKey(a.actualIn).slice(0,7)!==dayKey(a.actualOut).slice(0,7)||dayKey(new Date(roundedTime(a.actualIn,'IN')*60000)).slice(0,7)!==dayKey(new Date(roundedTime(a.actualOut,'OUT')*60000-1)).slice(0,7)||dayKey(a.actualIn).slice(0,7)!==dayKey(new Date(roundedTime(a.actualIn,'IN')*60000)).slice(0,7));const crossMonthPreview=await Promise.all(rows.filter(a=>a.status==='APPROVED'&&a.actualOut&&a.paidMinutes!==null&&needsAllocation(a)).map(async a=>{
+ private async calculatePayroll(tx:Prisma.TransactionClient,u:{id:string;role:string},departmentId:string,month:string,companyExport=false,onlyUserId?:string){const own=companyExport?null:await this.scope(tx,u,departmentId);const admin=u.role==='ADMIN',manager=!!own?.manager;const start=bounds(month+'-01').start;const next=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),1)-25200000);const members=await tx.officeMembership.findMany({where:{departmentId,...(onlyUserId?{userId:onlyUserId}:admin||manager||companyExport?{}:{userId:u.id})}});const results=[];for(const m of members){const candidates=await tx.officeAttendance.findMany({where:{membershipId:m.id,actualIn:{lt:new Date(+next+3600000)},OR:[{actualOut:null},{actualOut:{gt:new Date(+start-3600000)}}]}});const rows=candidates.filter(a=>(a.actualIn<next&&(!a.actualOut||a.actualOut>start))||(a.overtimeRate===null&&a.actualOut&&roundedTime(a.actualIn,'IN')*60000<+next&&roundedTime(a.actualOut,'OUT')*60000>+start));const needsAllocation=(a:typeof rows[number])=>a.overtimeRate===null&&!!a.actualOut&&(dayKey(a.actualIn).slice(0,7)!==dayKey(a.actualOut).slice(0,7)||dayKey(new Date(roundedTime(a.actualIn,'IN')*60000)).slice(0,7)!==dayKey(new Date(roundedTime(a.actualOut,'OUT')*60000-1)).slice(0,7)||dayKey(a.actualIn).slice(0,7)!==dayKey(new Date(roundedTime(a.actualIn,'IN')*60000)).slice(0,7));const crossMonthPreview=await Promise.all(rows.filter(a=>a.status==='APPROVED'&&a.actualOut&&a.paidMinutes!==null&&needsAllocation(a)).map(async a=>{
  const proposed=attendanceMonthAllocation(a.actualIn,a.actualOut!,a.breakMinutes);
  const saved=await tx.setting.findUnique({where:{key:'office-attendance-allocation:'+a.id}});
  const v=saved?.value as {actualIn?:string;actualOut?:string;breakMinutes?:number;paidMinutes?:number;allocation?:unknown;reason?:string;confirmedAt?:string}|undefined;

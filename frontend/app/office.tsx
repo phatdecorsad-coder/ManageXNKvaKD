@@ -7,6 +7,7 @@ import {useEffect,useState,useRef} from 'react';
 import {request} from './api-client';
 import OfficeMaintenance from './office-maintenance';
 import OfficeSchedule from './office-schedule';
+import OfficePersonSummary from './office-person-summary';
 import OfficeCarousel from './office-carousel';
 import OfficeAttendance from './office-attendance';
 import OfficePayroll from './office-payroll';
@@ -69,6 +70,8 @@ export default function Office({token,role,section,onNavigate}:{token:string;rol
   scopeControl={admin?<label>Phòng ban<select value={companySchedule?'':scheduleScope} onChange={e=>setScheduleScope(e.target.value)}>
    <option value="">Tất cả phòng ban</option>{departments.filter(d=>d.active).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
   </select></label>:undefined}/>}
+ {(section==='attendance'||section==='payroll')&&permitted(section)&&<OfficePersonSummary key={'person-'+section} token={token}
+  kind={section} canSelect={admin||role==='ACCOUNTANT'}/>}
  {((section==='attendance'&&permitted('attendance'))||(section==='payroll'&&permitted('payroll')))&&(admin||role==='ACCOUNTANT')&&<OfficeCompanyExports key={section} token={token} attendance={section==='attendance'} payroll={section==='payroll'}/>}
  {section==='attendance'&&current?.active&&permitted('attendance')&&<OfficeAttendance key={'attendance-'+selected} token={token} departmentId={selected} departmentName={current.name} members={members} admin={admin} onViewProfile={canViewProfiles?setProfileMember:undefined} onClose={()=>onNavigate('')}/>}
  {section==='bank'&&current?.active&&!memberLoading&&permitted('payroll')&&<OfficeBank key={'bank-'+selected} token={token} departmentId={selected} members={members} admin={admin}/>}
