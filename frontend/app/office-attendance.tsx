@@ -1,5 +1,6 @@
 'use client';
 import AttendanceImport from './office-attendance-import';
+import AttendancePhotoPreview,{attendancePhoto,type AttendancePosition} from './attendance-photo';
 import FormLauncher from './form-launcher';
 import {useEffect,useState,useRef} from 'react';
 import {request} from './api-client';
@@ -16,9 +17,9 @@ const dateInput=(value:string|null)=>value?new Date(Date.parse(value)+25200000).
 const vnDay=()=>new Date(Date.now()+25200000).toISOString().slice(0,10);
 const fmt=(s:string|null)=>s?new Date(s).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}):'';
 const labels:Record<string,string>={OPEN:'Đang làm',OPEN_PENDING:'Đang làm, cần duyệt',PENDING:'Chờ duyệt',APPROVED:'Đã duyệt',REJECTED:'Từ chối'};
-async function photoData(file:File){if(!file.type.startsWith('image/')||file.size>15*1024*1024)throw new Error('Chọn ảnh tối đa 15 MB');const url=URL.createObjectURL(file);try{const img=new Image();img.src=url;await img.decode();const scale=Math.min(1,1280/Math.max(img.width,img.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Không thể xử lý ảnh');ctx.drawImage(img,0,0,canvas.width,canvas.height);const data=canvas.toDataURL('image/jpeg',0.8);if(data.length>2796200)throw new Error('Ảnh quá lớn');return data}finally{URL.revokeObjectURL(url)}}
 export default function OfficeAttendance({token,departmentId,departmentName,members,onClose,admin,onViewProfile}:{token:string;departmentId:string;departmentName:string;members:Member[];onClose:()=>void;admin:boolean;onViewProfile?:(id:string)=>void}){
- const [month,M]=useState(vnDay().slice(0,7)),[rows,R]=useState<Attendance[]>([]),[shifts,S]=useState<Shift[]>([]),[member,I]=useState(''),[shift,H]=useState(''),[photo,P]=useState(''),[gps,G]=useState<{latitude:number;longitude:number;accuracy:number}|null>(null),[reason,N]=useState(''),[error,E]=useState(''),[notice,T]=useState(''),[busy,B]=useState(false),[loading,L]=useState(true),[rev,V]=useState(0),[page,Q]=useState(1);
+ const [month,M]=useState(vnDay().slice(0,7)),[rows,R]=useState<Attendance[]>([]),[shifts,S]=useState<Shift[]>([]),[member,I]=useState(''),[shift,H]=useState(''),[photo,P]=useState(''),[gps,G]=useState<AttendancePosition|null>(null),[reason,N]=useState(''),[error,E]=useState(''),[notice,T]=useState(''),[busy,B]=useState(false),[loading,L]=useState(true),[rev,V]=useState(0),[page,Q]=useState(1);
+ const [capturedAt,setCapturedAt]=useState<number|null>(null);
  const [viewPhoto,VP]=useState(''); const [formOpen,FO]=useState(false),[cameraOn,CO]=useState(false);const [facing,FC]=useState<'user'|'environment'>('user'),[cameraBusy,CB]=useState(false);const cameraGeneration=useRef(0);const video=useRef<HTMLVideoElement>(null),stream=useRef<MediaStream|null>(null);const [now,NN]=useState(Date.now());const [planned,PL]=useState('17:30'),[rest,BR]=useState('60');const canApprove=admin||members.some(m=>m.isSelf&&m.approved&&m.manager);const own=members.filter(m=>m.isSelf&&m.approved); const [check,setCheck]=useState<{attendanceId:string|null;locationVerified:boolean;time:string;needsReason:boolean;shiftId:string}|null>(null);
  function stopCamera(){cameraGeneration.current++;stream.current?.getTracks().forEach(t=>t.stop());stream.current=null;CO(false)}
  useEffect(()=>()=>{cameraGeneration.current++;stream.current?.getTracks().forEach(t=>t.stop())},[]);
@@ -35,7 +36,7 @@ export default function OfficeAttendance({token,departmentId,departmentName,memb
  async function camera(mode:'user'|'environment'=facing,openCamera=true){
   if(cameraBusy)return;
   stopCamera();const generation=cameraGeneration.current;
-  CB(true);E('');G(null);setCheck(null);
+  CB(true);E('');P('');G(null);setCheck(null);
   try{
    const {coords,result}=await checkPosition();
    if(generation!==cameraGeneration.current)return;
@@ -53,7 +54,43 @@ export default function OfficeAttendance({token,departmentId,departmentName,memb
   }
   finally{CB(false)}
  }
- function capture(){const v=video.current;if(!v?.videoWidth)return;const c=document.createElement('canvas');const scale=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight));c.width=Math.round(v.videoWidth*scale);c.height=Math.round(v.videoHeight*scale);c.getContext('2d')?.drawImage(v,0,0,c.width,c.height);P(c.toDataURL('image/jpeg',.8));stopCamera()}
+ async function preparePhoto(render:(coords:AttendancePosition)=>string|Promise<string>,captured:number){
+  if(cameraBusy)return;
+  const generation=cameraGeneration.current;
+  CB(true);E('');P('');G(null);setCheck(null);
+  try{
+   const {coords,result}=await checkPosition();
+   if(generation!==cameraGeneration.current)return;
+   const image=await render(coords);
+   if(generation!==cameraGeneration.current)return;
+   stopCamera();
+   setCapturedAt(captured);G(coords);setCheck(result);P(image);
+  }catch(e){
+   if(generation===cameraGeneration.current)E(e instanceof Error?e.message:'Không thể chuẩn bị ảnh chấm công.');
+  }finally{CB(false)}
+ }
+ function capture(){
+  const frame=video.current;
+  if(!frame?.videoWidth||!frame.videoHeight||cameraBusy)return;
+  const captured=Date.now();
+  const snapshot=document.createElement('canvas');
+  snapshot.width=frame.videoWidth;snapshot.height=frame.videoHeight;
+  const context=snapshot.getContext('2d');
+  if(!context){E('Không thể chụp ảnh.');return}
+  context.drawImage(frame,0,0);
+  void preparePhoto(coords=>attendancePhoto(snapshot,snapshot.width,snapshot.height,coords,captured,!!outId),captured);
+ }
+ async function selectPhoto(file:File){
+  if(!file.type.startsWith('image/')||file.size>15*1024*1024){E('Chọn ảnh tối đa 15 MB');return}
+  const captured=Date.now();
+  await preparePhoto(async coords=>{
+   const url=URL.createObjectURL(file);
+   try{
+    const img=new Image();img.src=url;await img.decode();
+    return attendancePhoto(img,img.width,img.height,coords,captured,!!outId);
+   }finally{URL.revokeObjectURL(url)}
+  },captured);
+ }
  const lock=useRef(false),fileRef=useRef<HTMLInputElement>(null);
  useEffect(()=>{I(old=>own.some(m=>m.id===old)?old:own[0]?.id??'')},[members]);
  useEffect(()=>{let live=true;L(true);R([]);Q(1);Promise.all([request<Attendance[]>('office/departments/'+departmentId+'/attendance?month='+month,token),request<Shift[]>('office/departments/'+departmentId+'/attendance/shifts',token)]).then(([a,s])=>{if(live){R(a);S(s)}}).catch(e=>{if(live)E(e.message)}).finally(()=>{if(live)L(false)});return()=>{live=false}},[token,departmentId,month,rev]);
@@ -129,8 +166,13 @@ export default function OfficeAttendance({token,departmentId,departmentName,memb
  const selectedShift=shifts.find(s=>s.id===effectiveShift&&s.membershipId===member);
  const outId=check?.attendanceId??open?.id;
  const timing:Record<string,string>={EARLY:'Trước giờ vào ca',ON_TIME:'Trong khung giờ vào ca',LATE:'Đi muộn, cần lý do',UNSCHEDULED:'Ngoài lịch, cần lý do',EARLY_OUT:'Ra trước giờ kết thúc ca',OUT:'Có thể chấm công ra'};
- return <section><h2>{admin?'Quản lý và duyệt chấm công':'Chấm công hình ảnh và GPS'}</h2>{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}{!admin&&<button type="button" disabled={loading||!member||cameraBusy} onClick={()=>{FO(true);NN(Date.now());P('');G(null);N('');void camera()}} style={{display:'inline-flex',alignItems:'center',gap:12,padding:'14px 22px'}}><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M3 7h4l2-3h6l2 3h4v14H3z"/><circle cx="12" cy="13" r="4"/></svg>{outId?'Chấm công ra bằng camera':'Chấm công bằng camera'}</button>}{!admin&&formOpen&&<CatalogDialog title="Chấm công" busy={busy} onClose={()=>{FO(false);stopCamera();P('');G(null);onClose()}}><h3>{loading?'Đang tải chấm công…':outId?'Check-out':'Check-in'}</h3>{error&&<p role="alert">{error}</p>}{!loading&&!member&&<p>Chưa có thành viên phòng ban được duyệt hoặc dữ liệu quyền chưa đồng bộ.</p>}<button type="button" disabled={busy} onClick={()=>{FO(false);stopCamera();P('');G(null);onClose()}}>Thoát chấm công</button> <button type="button" disabled={busy} onClick={()=>{FO(false);stopCamera()}}>Xem bảng chấm công</button><p>Giờ vào: {fmt(open?.actualIn??new Date(now).toISOString())}</p>{open&&<p>Giờ ra thực tế: {fmt(new Date(now).toISOString())}</p>}<label>Nhân viên<select value={member} onChange={e=>{stopCamera();I(e.target.value);H('');P('');G(null);setCheck(null)}}>{own.map(m=><option key={m.id} value={m.id}>{m.employeeName}</option>)}</select></label>{!outId&&<label>Ca hôm nay<select value={effectiveShift||'outside'} onChange={e=>{stopCamera();H(e.target.value);G(null);setCheck(null)}}><option value="outside">Ngoài lịch / chưa chọn ca</option>{shifts.filter(s=>s.membershipId===member).map(s=><option key={s.id} value={s.id}>{s.location.name} – {fmt(s.startsAt)}</option>)}</select></label>}<p>Giờ ra dự kiến: {open?fmt(open.plannedEnd??open.shift?.endsAt??null)||'Ngoài lịch':selectedShift?fmt(selectedShift.endsAt):'Ngoài lịch'}</p>{!outId&&!selectedShift&&<label>Giờ ra dự kiến<input type="time" value={planned} onChange={e=>PL(e.target.value)}/></label>}<label>Nghỉ trưa (phút)<input type="number" min="0" max="1440" value={open?open.breakMinutes:selectedShift?selectedShift.breakMinutes:rest} readOnly={!!open||!!selectedShift} onChange={e=>BR(e.target.value)}/></label><p>Thời gian nghỉ được trừ khi tính công.</p><button type="button" disabled={busy||loading||!member||cameraBusy} onClick={()=>void camera()}>Mở camera</button> <button type="button" disabled={busy||loading||!member||cameraBusy} onClick={()=>void camera(facing==='user'?'environment':'user')}>↻ Chuyển camera {facing==='user'?'sau':'trước'}</button>{cameraOn&&<><video ref={video} autoPlay playsInline muted style={{width:'100%',maxHeight:240}}/><button type="button" onClick={capture}>Chụp ảnh</button></>}
- <label>Ảnh chấm công<input ref={fileRef} type="file" accept="image/*" capture={facing} onChange={async e=>{P('');const f=e.target.files?.[0];if(f)try{P(await photoData(f))}catch(err){E(err instanceof Error?err.message:'Không đọc được ảnh')}}}/></label>{photo&&<img src={photo} alt="Ảnh chấm công xem trước" style={{maxWidth:240,maxHeight:240,objectFit:'contain'}}/>}<button type="button" onClick={()=>void camera(facing,false)} disabled={busy||cameraBusy||!member}>Kiểm tra lại vị trí và giờ</button>{gps&&<p>GPS: {gps.latitude.toFixed(6)}, {gps.longitude.toFixed(6)} · ±{Math.round(gps.accuracy)} m</p>}
+ return <section><h2>{admin?'Quản lý và duyệt chấm công':'Chấm công hình ảnh và GPS'}</h2>{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}{!admin&&<button type="button" disabled={loading||!member||cameraBusy} onClick={()=>{FO(true);NN(Date.now());P('');G(null);N('');void camera()}} style={{display:'inline-flex',alignItems:'center',gap:12,padding:'14px 22px'}}><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M3 7h4l2-3h6l2 3h4v14H3z"/><circle cx="12" cy="13" r="4"/></svg>{outId?'Chấm công ra bằng camera':'Chấm công bằng camera'}</button>}{!admin&&formOpen&&<CatalogDialog title="Chấm công" busy={busy} onClose={()=>{FO(false);stopCamera();P('');G(null);onClose()}}><h3>{loading?'Đang tải chấm công…':outId?'Check-out':'Check-in'}</h3>{error&&<p role="alert">{error}</p>}{!loading&&!member&&<p>Chưa có thành viên phòng ban được duyệt hoặc dữ liệu quyền chưa đồng bộ.</p>}<button type="button" disabled={busy} onClick={()=>{FO(false);stopCamera();P('');G(null);onClose()}}>Thoát chấm công</button> <button type="button" disabled={busy} onClick={()=>{FO(false);stopCamera()}}>Xem bảng chấm công</button><p>Giờ vào: {fmt(open?.actualIn??new Date(photo&&capturedAt!==null?capturedAt:now).toISOString())}</p>{open&&<p>Giờ chụp khi ra: {fmt(new Date(photo&&capturedAt!==null?capturedAt:now).toISOString())}</p>}<label>Nhân viên<select value={member} onChange={e=>{stopCamera();I(e.target.value);H('');P('');G(null);setCheck(null)}}>{own.map(m=><option key={m.id} value={m.id}>{m.employeeName}</option>)}</select></label>{!outId&&<label>Ca hôm nay<select value={effectiveShift||'outside'} onChange={e=>{stopCamera();H(e.target.value);P('');G(null);setCheck(null)}}><option value="outside">Ngoài lịch / chưa chọn ca</option>{shifts.filter(s=>s.membershipId===member).map(s=><option key={s.id} value={s.id}>{s.location.name} – {fmt(s.startsAt)}</option>)}</select></label>}<p>Giờ ra dự kiến: {open?fmt(open.plannedEnd??open.shift?.endsAt??null)||'Ngoài lịch':selectedShift?fmt(selectedShift.endsAt):'Ngoài lịch'}</p>{!outId&&!selectedShift&&<label>Giờ ra dự kiến<input type="time" value={planned} onChange={e=>PL(e.target.value)}/></label>}<label>Nghỉ trưa (phút)<input type="number" min="0" max="1440" value={open?open.breakMinutes:selectedShift?selectedShift.breakMinutes:rest} readOnly={!!open||!!selectedShift} onChange={e=>BR(e.target.value)}/></label><p>Thời gian nghỉ được trừ khi tính công.</p><button type="button" disabled={busy||loading||!member||cameraBusy} onClick={()=>void camera()}>Mở camera</button> <button type="button" disabled={busy||loading||!member||cameraBusy} onClick={()=>void camera(facing==='user'?'environment':'user')}>↻ Chuyển camera {facing==='user'?'sau':'trước'}</button>{cameraOn&&<><video ref={video} autoPlay playsInline muted style={{width:'100%',maxHeight:240}}/><button type="button" disabled={cameraBusy||busy} onClick={capture}>Chụp ảnh</button></>}
+ <label>Ảnh chấm công<input ref={fileRef} type="file" accept="image/*" capture={facing}
+  disabled={busy||cameraBusy||!member} onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void selectPhoto(file)}}/></label>
+ {photo&&gps&&capturedAt!==null?<AttendancePhotoPreview photo={photo} position={gps} capturedAt={capturedAt}/>:<>
+  <button type="button" onClick={()=>void camera(facing,false)} disabled={busy||cameraBusy||!member}>Kiểm tra lại vị trí và giờ</button>
+  {gps&&<p>GPS: {gps.latitude.toFixed(6)}, {gps.longitude.toFixed(6)} · ±{Math.round(gps.accuracy)} m</p>}
+ </>}
  {cameraBusy&&<p role="status">Đang kiểm tra vị trí và giờ chấm công…</p>}
  {check&&<p role="status">{check.locationVerified?'Đúng khu vực chấm công':'Đã lấy GPS · ca chưa có bán kính hoặc ngoài lịch'} · {timing[check.time]}</p>}
  {!outId&&<label>Lý do (bắt buộc khi đi muộn hoặc ngoài lịch)<textarea value={reason} onChange={e=>N(e.target.value)} maxLength={1000}/></label>}<button disabled={busy||cameraBusy||!photo||!gps||!check||!member||loading||(check.needsReason&&!reason.trim())} onClick={()=>void run(()=>outId?request('office/attendance/'+outId+'/check-out',token,{photo,...gps},'POST',true):request('office/attendance/check-in',token,{membershipId:member,shiftId:check?.shiftId||null,photo,...gps,reason,breakMinutes:Number(rest),plannedEnd:planned},'POST',true),true)}>{busy?'Đang xử lý…':outId?'Check-out':'Check-in'}</button></CatalogDialog>}
