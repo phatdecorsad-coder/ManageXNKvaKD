@@ -144,6 +144,10 @@ export class ApiController {
  @Get('office/departments') async officeDepartments(@Headers('authorization') h:string){return office.departments(await checkedToken(h));}
  @Post('office/departments') async officeSaveDepartment(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveDepartment(await checkedToken(h),b);}
  @Get('office/departments/:id/members') async officeMembers(@Headers('authorization') h:string,@Param('id') id:string){return office.members(await checkedToken(h),id);}
+ @Get('office/accounts/:id/memberships') async officeAccountMemberships(@Headers('authorization') h:string,@Param('id') id:string){return office.accountMemberships(await checkedToken(h),id);}
+ @Post('office/accounts/:id/memberships') async officeAddAccountMemberships(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return office.accountMemberships(await checkedToken(h),id,b);}
+ @Get('office/attendance/person-summary') async officeAttendancePersonSummary(@Headers('authorization') h:string,@Query('month') month:string,@Query('personId') personId?:string){return office.peopleSummary(await checkedModule(h,'attendance'),month,'attendance',personId);}
+ @Get('office/payroll/person-summary') async officePayrollPersonSummary(@Headers('authorization') h:string,@Query('month') month:string,@Query('personId') personId?:string){return office.peopleSummary(await checkedModule(h,'payroll'),month,'payroll',personId);}
  @Post('office/members') async officeSaveMember(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveMember(await checkedToken(h),b);}
 
  @Post('auth/login') async login(@Body() b:{email:string;password:string},@Ip() ip:string){
