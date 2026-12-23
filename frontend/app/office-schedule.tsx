@@ -1,15 +1,18 @@
 'use client';
 import CatalogDialog from './catalog-dialog';
 import FormLauncher from './form-launcher';
-import {useEffect,useState,useRef,type FormEvent} from 'react';
+import {useEffect,useState,useRef,type FormEvent,type ReactNode} from 'react';
 import {request} from './api-client';
 import {save} from './export-data';
 import styles from './office-schedule.module.css';
-type Member={id:string;isSelf?:boolean;employeeName:string;employeeCode:string;approved:boolean;manager:boolean};
-type Location={id:string;code:string;name:string;address:string;mapsUrl:string|null;latitude:number|null;longitude:number|null;radiusMeters:number|null;active:boolean};
-type Shift={id:string;membershipId:string;startsAt:string;endsAt:string;breakMinutes:number;note:string;location:Location;membership:{employeeName:string;employeeCode:string}};
+type Member={id:string;departmentId?:string;isSelf?:boolean;employeeName:string;employeeCode:string;approved:boolean;manager:boolean};
+type Location={id:string;departmentId:string;code:string;name:string;address:string;mapsUrl:string|null;latitude:number|null;longitude:number|null;radiusMeters:number|null;active:boolean};
+type Shift={id:string;membershipId:string;startsAt:string;endsAt:string;breakMinutes:number;note:string;location:Location;membership:{employeeName:string;employeeCode:string;departmentId:string}};
 type History={id:string;entityId:string;action:string;createdAt:string;user:{email:string}};
 type Quota={day:string;capacity:number|null;registered:number;remaining:number;closed:boolean};
+type ScheduleView={departments:{id:string;name:string}[];shifts:Shift[];closures:{departmentId:string;day:string}[];members:Member[];locations:Location[]};
+const monthTitle=new Intl.DateTimeFormat('vi-VN',{month:'long',year:'numeric',timeZone:'UTC'});
+const dayHeaders=['Thứ Hai','Thứ Ba','Thứ Tư','Thứ Năm','Thứ Sáu','Thứ Bảy','Chủ nhật'];
 const today=()=>new Date(Date.now()+7*3600000).toISOString().slice(0,10);
 const add=(d:string,n:number)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 const display=(s:string)=>new Date(s).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'});
@@ -18,11 +21,15 @@ const shortTime=new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hou
 const dayOf=(value:string)=>new Date(Date.parse(value)+25200000).toISOString().slice(0,10);
 const weekStart=(day:string)=>add(day,-((new Date(day+'T00:00:00Z').getUTCDay()+6)%7));
 const blank={code:'',name:'',address:'',mapsUrl:'',latitude:'',longitude:'',radiusMeters:'',active:true};
-export default function OfficeSchedule({token,departmentId,departmentName,members,admin}:{token:string;departmentId:string;departmentName:string;members:Member[];admin:boolean}){
- const [day,D]=useState(today),[mode,V]=useState('week'),[locations,L]=useState<Location[]>([]),[shifts,S]=useState<Shift[]>([]),[locationId,I]=useState(''),[memberId,M]=useState(''),[quota,Q]=useState<Quota|null>(null),[capacity,C]=useState(''),[start,A]=useState(today()+'T08:30'),[end,Z]=useState(today()+'T17:30'),[rest,B]=useState('60'),[note,N]=useState(''),[loc,F]=useState(blank),[rev,R]=useState(0),[busy,U]=useState(false),[error,E]=useState(''),[notice,T]=useState(''),[loading,J]=useState(true);
+export default function OfficeSchedule({token,departmentId,departmentName,members,admin,scopeControl,day,onDay:D,mode,onMode:V}:{token:string;departmentId:string;departmentName:string;members:Member[];admin:boolean;scopeControl?:ReactNode;day:string;onDay:(day:string)=>void;mode:'week'|'month';onMode:(mode:'week'|'month')=>void}){
+ const [locations,L]=useState<Location[]>([]),[shifts,S]=useState<Shift[]>([]),[locationId,I]=useState(''),[memberId,M]=useState(''),[quota,Q]=useState<Quota|null>(null),[capacity,C]=useState(''),[start,A]=useState(day+'T08:30'),[end,Z]=useState(day+'T17:30'),[rest,B]=useState('60'),[note,N]=useState(''),[loc,F]=useState(blank),[rev,R]=useState(0),[busy,U]=useState(false),[error,E]=useState(''),[notice,T]=useState(''),[loading,J]=useState(true);
+ const company=admin&&!departmentId;
+ const [departments,setDepartments]=useState<ScheduleView['departments']>([]),[roster,setRoster]=useState<Member[]>([]);
+ const visibleMembers=admin?roster:members;
+ const nameOf=(id?:string)=>departments.find(d=>d.id===id)?.name??departmentName;
  const lock=useRef(false); const [chosen,SC]=useState<string[]>([]),[results,SR]=useState<{day:string;ok:boolean;message:string}[]>([]); const [manageOpen,MO]=useState(false); const [availability,AV]=useState<Record<string,Quota|null>>({});
  // Backend remains authoritative; manager flag alone is not a permission grant.
- const manage=admin||members.some(m=>m.isSelf&&m.manager&&m.approved);const [history,setHistory]=useState<History[]|null>(null),[exportRange,setExportRange]=useState<{from:string;to:string}|null>(null),[exporting,setExporting]=useState(false);const [summary,setSummary]=useState(false),[employeeSearch,setEmployeeSearch]=useState(''),[detail,setDetail]=useState<Shift|null>(null);const [scheduleOpen,setScheduleOpen]=useState(false); const [editId,EI]=useState(''); const [closures,CL]=useState<Record<string,boolean>>({}); const selectable=members.filter(m=>m.approved&&(manage||m.isSelf));
+ const manage=admin||members.some(m=>m.isSelf&&m.manager&&m.approved);const [history,setHistory]=useState<History[]|null>(null),[exportRange,setExportRange]=useState<{from:string;to:string}|null>(null),[exporting,setExporting]=useState(false);const [summary,setSummary]=useState(company),[employeeSearch,setEmployeeSearch]=useState(''),[detail,setDetail]=useState<Shift|null>(null);const [scheduleOpen,setScheduleOpen]=useState(false); const [editId,EI]=useState(''); const [closures,CL]=useState<Record<string,boolean>>({}); const selectable=visibleMembers.filter(m=>m.approved&&(manage||m.isSelf));
  const [companyQuota,setCompanyQuota]=useState<{period:'week'|'month';day:string;capacity:string}|null>(null);
  const [companyQuotaError,setCompanyQuotaError]=useState('');
  const companyFrom=companyQuota?.day
@@ -51,9 +58,22 @@ export default function OfficeSchedule({token,departmentId,departmentName,member
  }
  const first=mode==='month'?day.slice(0,7)+'-01':weekStart(day);
  const last=mode==='month'?new Date(Date.UTC(Number(day.slice(0,4)),Number(day.slice(5,7)),1)).toISOString().slice(0,10):add(first,7);
- useEffect(()=>{let live=true;L([]);request<Location[]>('office/departments/'+departmentId+'/locations',token).then(v=>{if(live){L(v);I(old=>v.some(x=>x.id===old)?old:v.find(x=>x.active)?.id??'')}}).catch(e=>{if(live)E(e.message)});return()=>{live=false}},[token,departmentId,rev]);
- useEffect(()=>{M(old=>selectable.some(m=>m.id===old)?old:selectable[0]?.id??'')},[members,manage]);
- useEffect(()=>{let live=true;J(true);S([]);request<Shift[]>('office/departments/'+departmentId+'/shifts?from='+encodeURIComponent(first+'T00:00:00+07:00')+'&to='+encodeURIComponent(last+'T00:00:00+07:00'),token).then(v=>{if(live)S(v)}).catch(e=>{if(live)E(e.message)}).finally(()=>{if(live)J(false)});return()=>{live=false}},[token,departmentId,first,last,rev]);
+ const week=weekStart(day),weekEnd=add(week,7);
+ const viewFrom=week<first?week:first,viewTo=weekEnd>last?weekEnd:last;
+ useEffect(()=>{M(old=>selectable.some(m=>m.id===old)?old:selectable[0]?.id??'')},[visibleMembers,manage]);
+ useEffect(()=>{
+  let live=true;
+  J(true);
+  const params=new URLSearchParams({from:viewFrom,to:viewTo,...(departmentId?{departmentId}:{})});
+  request<ScheduleView>('office/schedule/view?'+params,token).then(data=>{
+   if(!live)return;
+   S(data.shifts);setDepartments(data.departments);setRoster(data.members);
+   CL(Object.fromEntries(data.closures.map(row=>[row.departmentId+':'+row.day,true])));
+   L(data.locations);
+   if(!company)I(old=>data.locations.some(l=>l.id===old)?old:data.locations.find(l=>l.active)?.id??'');
+  }).catch(e=>{if(live){S([]);CL({});E(e.message)}}).finally(()=>{if(live)J(false)});
+  return()=>{live=false};
+ },[token,departmentId,viewFrom,viewTo,rev,company]);
  useEffect(()=>{
   let live=true;AV({});
   if(locationId){
@@ -66,13 +86,12 @@ export default function OfficeSchedule({token,departmentId,departmentName,member
  },[token,locationId,first,last,rev,chosen]);
  useEffect(()=>{const value=availability[day]??null;Q(value);C(String(value?.capacity??0));},[availability,day]);
  async function run(fn:()=>Promise<unknown>){if(lock.current)return;lock.current=true;U(true);E('');T('');try{await fn();T('Đã xử lý thành công');R(v=>v+1)}catch(e){E(e instanceof Error?e.message:'Không thể xử lý')}finally{U(false);lock.current=false}}
- useEffect(()=>{let live=true;CL({});Promise.all(shifts.map(async s=>{try{const d=new Date(Date.parse(s.startsAt)+25200000).toISOString().slice(0,10);const q=await request<Quota>('office/locations/'+s.location.id+'/quota?day='+d,token);return [s.id,q.closed] as const}catch{return [s.id,true] as const}})).then(v=>{if(live)CL(Object.fromEntries(v))});return()=>{live=false}},[shifts,token,rev]);
  const activeLocation=locations.some(l=>l.id===locationId&&l.active); const eligible=chosen.length>0&&chosen.every(d=>{const q=availability[d];return !!q&&q.capacity!==null&&q.capacity>0&&(q.remaining>0||!!editId||shifts.some(s=>s.membershipId===memberId&&s.location.id===locationId&&dayOf(s.startsAt)===d))&&(!q.closed||admin)&&(Date.parse(d+'T'+start.slice(11)+':00+07:00')>Date.now()||!!editId&&manage)});
  async function registerMany(){if(!eligible||!activeLocation||!memberId||lock.current)return;const overnight=end.slice(0,10)>start.slice(0,10);const duration=(Date.parse('2000-01-'+(overnight?'02':'01')+'T'+end.slice(11)+':00Z')-Date.parse('2000-01-01T'+start.slice(11)+':00Z'))/60000;if(!Number.isFinite(duration)||duration<=0||duration>1440||!Number.isSafeInteger(Number(rest))||Number(rest)<0||Number(rest)>duration){E('Giờ làm hoặc thời gian nghỉ không hợp lệ');return;}lock.current=true;U(true);E('');T('');SR([]);const rows:{day:string;ok:boolean;message:string}[]=[];try{for(const d of [...chosen].sort()){try{await request('office/shifts',token,{membershipId:memberId,locationId,...(editId?{editId}:{}),startsAt:d+'T'+start.slice(11)+':00+07:00',endsAt:(overnight?add(d,1):d)+'T'+end.slice(11)+':00+07:00',breakMinutes:Number(rest),note});rows.push({day:d,ok:true,message:'Đã đăng ký'})}catch(e){rows.push({day:d,ok:false,message:e instanceof Error?e.message:'Không thể đăng ký'})}SR([...rows]);}SC(rows.filter(x=>!x.ok).map(x=>x.day));if(rows.every(x=>x.ok)){EI('');setScheduleOpen(false)}T('Thành công '+rows.filter(x=>x.ok).length+'/'+rows.length+' ngày');R(v=>v+1)}finally{U(false);lock.current=false}}
  const days=Array.from({length:Math.round((Date.parse(last)-Date.parse(first))/86400000)},(_,i)=>add(first,i));
- const week=weekStart(day),weekDays=Array.from({length:7},(_,index)=>add(week,index));
- const managerRows=selectable.filter(m=>(m.employeeCode+' '+m.employeeName).toLocaleLowerCase('vi').includes(employeeSearch.trim().toLocaleLowerCase('vi')));
- const weeklyShifts=shifts.filter(s=>weekDays.includes(dayOf(s.startsAt))&&(!locationId||s.location.id===locationId));
+ const weekDays=Array.from({length:7},(_,index)=>add(week,index));
+ const managerRows=selectable.filter(m=>(m.employeeCode+' '+m.employeeName+' '+nameOf(m.departmentId)).toLocaleLowerCase('vi').includes(employeeSearch.trim().toLocaleLowerCase('vi')));
+ const weeklyShifts=shifts.filter(s=>weekDays.includes(dayOf(s.startsAt))&&(company||!locationId||s.location.id===locationId));
  const hours=(items:Shift[])=>Number((items.reduce((sum,s)=>sum+(Date.parse(s.endsAt)-Date.parse(s.startsAt))/60000-s.breakMinutes,0)/60).toFixed(2));
  const shiftLabel=(s:Shift)=>shortTime.format(new Date(s.startsAt))+'–'+shortTime.format(new Date(s.endsAt))+(dayOf(s.startsAt)!==dayOf(s.endsAt)?' +1 ngày':'');
  const weekHeader=['Mã NV','Họ tên','Phòng ban',...weekDays.map(d=>weekday.format(new Date(d))+' '+d.slice(8)+'/'+d.slice(5,7)),'Tổng giờ dự kiến'];
@@ -88,11 +107,17 @@ export default function OfficeSchedule({token,departmentId,departmentName,member
  function register(d:string){
   setDay(d);SC(current=>current.includes(d)?current:[d]);EI('');E('');SR([]);setScheduleOpen(true);
  }
- const canEdit=(s:Shift)=>admin||(closures[s.id]===false&&(manage||Date.parse(s.startsAt)>Date.now()));
- const canDelete=(s:Shift)=>manage||canEdit(s);
+ const isClosed=(d:string,id=departmentId)=>!!closures[id+':'+d];
+ const isLocked=(s:Shift)=>isClosed(dayOf(s.startsAt),s.membership.departmentId);
+ const canEdit=(s:Shift)=>admin||(!loading&&!isLocked(s)&&(manage||Date.parse(s.startsAt)>Date.now()));
+ const canDelete=canEdit;
+ const editDepartment=shifts.find(s=>s.id===editId)?.membership.departmentId;
+ const availableLocations=company?locations.filter(l=>l.departmentId===editDepartment):locations;
+ const closedCount=(d:string)=>departments.filter(dept=>isClosed(d,dept.id)).length;
+ const lockedWeek=departments.length>0&&weekDays.every(d=>closedCount(d)===departments.length);
  const currentLocation=locations.find(l=>l.id===locationId);
  const mapUrl=(location:Location)=>location.mapsUrl??'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(location.latitude!==null&&location.longitude!==null?location.latitude+','+location.longitude:location.address||location.name);
- const chooseLocation=<label>Địa điểm<select value={locationId} onChange={e=>I(e.target.value)}><option value="">Chọn địa điểm</option>{locations.filter(l=>manage||l.active).map(l=><option key={l.id} value={l.id}>{l.name}{l.active?'':' (Ngừng)'}</option>)}</select></label>;
+ const chooseLocation=<label>Địa điểm<select value={locationId} onChange={e=>I(e.target.value)}><option value="">Chọn địa điểm</option>{availableLocations.filter(l=>manage||l.active).map(l=><option key={l.id} value={l.id}>{l.name}{l.active?'':' (Ngừng)'}</option>)}</select></label>;
  async function exportSchedule(from:string,to:string){
   const length=(Date.parse(to)-Date.parse(from))/86400000+1;
   if(!Number.isInteger(length)||length<1||length>31)throw new Error('Chọn khoảng từ 1 đến 31 ngày.');
@@ -137,17 +162,23 @@ export default function OfficeSchedule({token,departmentId,departmentName,member
   const name=departmentName.replace(/[\/:*?"<>|]/g,'-');
   save(`Lich-lam-${name}-${from}-${to}.xlsx`,new Blob([new Uint8Array(buffer)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
  }
- const renderShifts=(d:string)=>shifts.filter(s=>(!locationId||s.location.id===locationId)&&dayOf(s.startsAt)===d&&(!manage||!employeeSearch||managerRows.some(member=>member.id===s.membershipId)));
+ const renderShifts=(d:string)=>shifts.filter(s=>(company||!locationId||s.location.id===locationId)&&dayOf(s.startsAt)===d&&(!manage||!employeeSearch||(s.membership.employeeCode+' '+s.membership.employeeName+' '+nameOf(s.membership.departmentId)).toLocaleLowerCase('vi').includes(employeeSearch.trim().toLocaleLowerCase('vi'))));
  const renderCards=(entries:Shift[])=><>{entries.map(s=><button type="button" className={styles.shift} key={s.id} onClick={()=>setDetail(s)}>
-    <strong>{shiftLabel(s)}</strong><span>{s.membership.employeeName} · {s.membership.employeeCode}</span><small>{s.location.name} · Nghỉ {s.breakMinutes} phút</small>
+    <strong>{shiftLabel(s)}</strong><span>{s.membership.employeeName} · {s.membership.employeeCode}</span><small>{company?nameOf(s.membership.departmentId)+' · ':''}{s.location.name} · Nghỉ {s.breakMinutes} phút</small>
     {members.some(m=>m.id===s.membershipId&&m.isSelf)&&<small className={styles.owned}>Ca của bạn</small>}
    </button>)}
    {!entries.length&&<small>Chưa có ca hiển thị</small>}</>;
  function closure(closed:boolean){
   if(window.confirm((closed?'Chốt':'Mở lại')+' lịch '+departmentName+' từ '+week+' đến '+add(week,6)+'?'))
-   void run(()=>request('office/schedule/closure',token,{departmentId,day:week,week:true,closed}));
+   void run(()=>request('office/schedule/closure',token,{departmentId,company,day:week,week:true,closed}));
  }
- return <section className={styles.schedule}><h2>Đăng ký lịch làm việc trong tuần</h2><p>Lịch dự kiến theo giờ Việt Nam. Giờ công và tiền lương được ghi nhận riêng.</p>{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
+ return <section className={styles.schedule}><header className={styles.calendarHeader}>
+  <div><p>{departmentName} · Giờ Việt Nam</p><h2>{monthTitle.format(new Date(day+'T00:00:00Z'))}</h2></div>
+  <div className={styles.controls}>
+   {admin&&<button type="button" disabled={busy||loading||!departments.length} onClick={()=>closure(!lockedWeek)}>{lockedWeek?'Mở khóa tuần':'Khóa tuần'}</button>}
+   <span className={styles.lockBadge} data-locked={lockedWeek}>{loading?'Đang tải':lockedWeek?'Tuần đã khóa':weekDays.some(d=>closedCount(d)>0)?'Khóa một phần':'Tuần chưa khóa'}</span>
+  </div>
+ </header>{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
  <div className={styles.toolbar}>
   <div className={styles.controls}>
    <button type="button" aria-label="Kỳ trước" onClick={()=>move(-1)}>‹</button>
@@ -158,9 +189,9 @@ export default function OfficeSchedule({token,departmentId,departmentName,member
    <button type="button" onClick={()=>{V('month');SC([])}} aria-pressed={mode==='month'}>Tháng</button>
   </div>
   <label>Ngày xem<input type="date" required value={day} onChange={e=>{if(e.target.value){SC([]);setDay(e.target.value)}}}/></label>
-  {chooseLocation}{currentLocation&&<a href={mapUrl(currentLocation)} target="_blank" rel="noreferrer">Xem Google Maps</a>}
+  {scopeControl}{!company&&chooseLocation}{!company&&currentLocation&&<a href={mapUrl(currentLocation)} target="_blank" rel="noreferrer">Xem Google Maps</a>}
  </div>
- {manage&&<div className={styles.controls}><label>Tìm nhân viên<input value={employeeSearch} onChange={e=>setEmployeeSearch(e.target.value)} placeholder="Mã hoặc họ tên"/></label><button type="button" aria-expanded={summary&&mode==='week'} onClick={()=>{setSummary(!summary);V('week');SC([])}}>Tổng hợp tuần</button><button disabled={busy||loading||!currentLocation} onClick={()=>{E('');setExportRange({from:week,to:add(week,6)});}}>Xuất Excel lịch đăng ký</button></div>}
+ {manage&&<div className={styles.controls}><label>Tìm nhân viên<input value={employeeSearch} onChange={e=>setEmployeeSearch(e.target.value)} placeholder={company?'Mã, họ tên hoặc phòng ban':'Mã hoặc họ tên'}/></label><button type="button" aria-expanded={summary&&mode==='week'} onClick={()=>{setSummary(!summary);V('week');SC([])}}>Tổng hợp tuần</button>{!company&&<button disabled={busy||loading||!currentLocation} onClick={()=>{E('');setExportRange({from:week,to:add(week,6)});}}>Xuất Excel lịch đăng ký</button>}</div>}
  {exportRange&&<CatalogDialog title="Xuất Excel lịch đăng ký" busy={exporting} onClose={()=>setExportRange(null)}>
   <form onSubmit={async event=>{event.preventDefault();if(exporting)return;setExporting(true);E('');try{await exportSchedule(exportRange.from,exportRange.to);setExportRange(null)}catch(error){E(error instanceof Error?error.message:'Không thể xuất Excel')}finally{setExporting(false)}}}>
    {error&&<p role="alert">{error}</p>}
@@ -170,24 +201,22 @@ export default function OfficeSchedule({token,departmentId,departmentName,member
    <button disabled={exporting}>{exporting?'Đang xuất…':'Tải Excel'}</button>
   </form>
  </CatalogDialog>}
- {summary&&manage&&mode==='week'&&<section className={styles.summary}>
- <p>{new Set(weeklyShifts.map(s=>s.membershipId)).size}/{selectable.length} nhân viên đã đăng ký · {weeklyShifts.length} ca · {hours(weeklyShifts)} giờ dự kiến</p>
- <div className={styles.summaryScroll} tabIndex={0}><table><thead><tr>{weekHeader.map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{managerRows.map(m=>{const entries=weeklyShifts.filter(s=>s.membershipId===m.id);return <tr key={m.id}><td>{m.employeeCode}</td><td>{m.employeeName}</td><td>{departmentName}</td>{weekDays.map(d=><td key={d}>{entries.filter(s=>dayOf(s.startsAt)===d).map(s=><div key={s.id}>{shiftLabel(s)} · {s.location.name} · nghỉ {s.breakMinutes} phút {s.note}</div>)}{!entries.some(s=>dayOf(s.startsAt)===d)&&'Chưa đăng ký'}</td>)}<td>{hours(entries)}</td></tr>})}</tbody></table></div></section>}
  <p className={styles.period}>{first.slice(8)}/{first.slice(5,7)} – {add(last,-1).slice(8)}/{add(last,-1).slice(5,7)}/{day.slice(0,4)} · Giờ Việt Nam</p>
- {loading?<p>Đang tải lịch…</p>:<div className={mode==='week'?styles.week:styles.month}>
+ {loading?<p>Đang tải lịch…</p>:<div key={mode+first} className={mode==='week'?styles.week:styles.month}>
+ {mode==='month'&&dayHeaders.map(label=><div className={styles.weekday} key={label}>{label}</div>)}
  {mode==='month'&&Array.from({length:(new Date(first).getUTCDay()+6)%7},(_,index)=><span aria-hidden="true" key={'pad'+index}/>)}
  {days.map(d=>{
   const q=availability[d],entries=renderShifts(d),own=entries.some(s=>members.some(m=>m.id===s.membershipId&&m.isSelf));
-  return <div key={d} className={styles.day} data-selected={d===day} data-today={d===today()}>
+  return <div key={d} className={styles.day} data-selected={d===day} data-today={d===today()} data-locked={company?departments.length>0&&closedCount(d)===departments.length:isClosed(d)}>
    <button className={styles.dayButton} type="button" aria-pressed={d===day} onClick={()=>setDay(d)}>
     <span>{mode==='week'&&weekday.format(new Date(d))}</span><strong>{d.slice(8)}{mode==='week'&&'/'+d.slice(5,7)}</strong>
    </button>
-   <small className={styles.capacity}>{!q?'Chưa tải hạn mức':q.closed?'Đã chốt':q.capacity?(`${q.registered}/${q.capacity} · ${q.remaining?`Còn ${q.remaining}`:'Hết chỗ'}`):'Chưa mở'}</small>
-   {mode==='month'&&entries.length>0&&<small className={styles.capacity}>{entries.length} ca{own?' · Của bạn':''}</small>}
+   <small className={styles.capacity}>{company?(closedCount(d)?(closedCount(d)===departments.length?'Đã khóa':closedCount(d)+' phòng đã khóa'):entries.length+' ca'):isClosed(d)?'Đã khóa':!q?'Chưa tải hạn mức':q.capacity?(`${q.registered}/${q.capacity} · ${q.remaining?`Còn ${q.remaining}`:'Hết chỗ'}`):'Chưa mở'}</small>
+   {mode==='month'&&entries.length>0&&(!company||closedCount(d)>0)&&<small className={styles.capacity}>{entries.length} ca{own?' · Của bạn':''}</small>}
    {mode==='week'&&<div className={styles.entries}>{renderCards(entries)}</div>}
-   {mode==='week'&&<div className={styles.controls}>
-    <button type="button" disabled={busy||!q?.capacity||(!admin&&q.closed)||d<today()} onClick={()=>register(d)}>Đăng ký</button>
-    <label className={styles.multiDay}><input type="checkbox" checked={chosen.includes(d)} disabled={busy||d<today()||!!editId} onChange={()=>SC(current=>current.includes(d)?current.filter(value=>value!==d):[...current,d])}/> Chọn ngày</label>
+   {!company&&mode==='week'&&<div className={styles.controls}>
+    <button type="button" disabled={busy||!q?.capacity||(!admin&&isClosed(d))||d<today()} onClick={()=>register(d)}>Đăng ký</button>
+    <label className={styles.multiDay}><input type="checkbox" checked={chosen.includes(d)} disabled={busy||d<today()||!!editId||(!admin&&isClosed(d))} onChange={()=>SC(current=>current.includes(d)?current.filter(value=>value!==d):[...current,d])}/> Chọn ngày</label>
    </div>}
   </div>
  })}
@@ -195,12 +224,16 @@ export default function OfficeSchedule({token,departmentId,departmentName,member
  {mode==='month'&&!loading&&<section className={styles.selectedDay} aria-label="Ca của ngày đã chọn">
   <h3>{weekday.format(new Date(day))} · {day.slice(8)}/{day.slice(5,7)}</h3>
   <div className={styles.entries}>{renderCards(renderShifts(day))}</div>
-  <div className={styles.controls}><button type="button" disabled={busy||!quota?.capacity||(!admin&&quota.closed)||day<today()} onClick={()=>register(day)}>Đăng ký</button>
-   <label className={styles.multiDay}><input type="checkbox" disabled={busy||day<today()||!!editId} checked={chosen.includes(day)} onChange={()=>SC(current=>current.includes(day)?current.filter(d=>d!==day):[...current,day])}/> Chọn ngày</label>
-  </div>
+  {!company&&<div className={styles.controls}><button type="button" disabled={busy||!quota?.capacity||(!admin&&isClosed(day))||day<today()} onClick={()=>register(day)}>Đăng ký</button>
+   <label className={styles.multiDay}><input type="checkbox" disabled={busy||day<today()||!!editId||(!admin&&isClosed(day))} checked={chosen.includes(day)} onChange={()=>SC(current=>current.includes(day)?current.filter(d=>d!==day):[...current,day])}/> Chọn ngày</label>
+  </div>}
  </section>}
 
- {detail&&<CatalogDialog title="Chi tiết ca làm việc" busy={busy} onClose={()=>setDetail(null)}><strong>{detail.membership.employeeName} · {detail.membership.employeeCode}</strong><p>{departmentName} · {detail.location.name}</p><p>{display(detail.startsAt)} – {display(detail.endsAt)}</p><p>Nghỉ {detail.breakMinutes} phút</p>{detail.note&&<p className={styles.note}>{detail.note}</p>}<a href={mapUrl(detail.location)} target="_blank" rel="noreferrer">Xem Google Maps</a><div className={styles.controls}>{canEdit(detail)&&<button disabled={busy} onClick={()=>edit(detail)}>Sửa lịch</button>}{canDelete(detail)&&<button disabled={busy} onClick={()=>{if(window.confirm('Hủy ca đã chọn?'))void run(async()=>{await request('office/shifts/'+detail.id+'/cancel',token,{});setDetail(null);})}}>Hủy ca</button>}</div>{error&&<p role="alert">{error}</p>}</CatalogDialog>}
+ {summary&&manage&&mode==='week'&&<section className={styles.summary}><h3>Lịch từng nhân viên</h3>
+ <p>{new Set(weeklyShifts.map(s=>s.membershipId)).size}/{selectable.length} nhân viên đã đăng ký · {weeklyShifts.length} ca · {hours(weeklyShifts)} giờ dự kiến</p>
+ <div className={styles.summaryScroll} tabIndex={0}><table><thead><tr>{weekHeader.map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{managerRows.map(m=>{const entries=weeklyShifts.filter(s=>s.membershipId===m.id);return <tr key={m.id}><td>{m.employeeCode}</td><td>{m.employeeName}</td><td>{nameOf(m.departmentId)}</td>{weekDays.map(d=><td key={d}>{entries.filter(s=>dayOf(s.startsAt)===d).map(s=><div key={s.id}>{shiftLabel(s)} · {s.location.name} · nghỉ {s.breakMinutes} phút {s.note}</div>)}{!entries.some(s=>dayOf(s.startsAt)===d)&&'Chưa đăng ký'}</td>)}<td>{hours(entries)}</td></tr>})}</tbody></table></div></section>}
+
+ {detail&&<CatalogDialog title="Chi tiết ca làm việc" busy={busy} onClose={()=>setDetail(null)}><strong>{detail.membership.employeeName} · {detail.membership.employeeCode}</strong><p>{nameOf(detail.membership.departmentId)} · {detail.location.name}</p>{isLocked(detail)&&<p>Lịch ngày này đã khóa chỉnh sửa.</p>}<p>{display(detail.startsAt)} – {display(detail.endsAt)}</p><p>Nghỉ {detail.breakMinutes} phút</p>{detail.note&&<p className={styles.note}>{detail.note}</p>}<a href={mapUrl(detail.location)} target="_blank" rel="noreferrer">Xem Google Maps</a><div className={styles.controls}>{canEdit(detail)&&<button disabled={busy} onClick={()=>edit(detail)}>Sửa lịch</button>}{canDelete(detail)&&<button disabled={busy} onClick={()=>{if(window.confirm('Hủy ca đã chọn?'))void run(async()=>{await request('office/shifts/'+detail.id+'/cancel',token,{});setDetail(null);})}}>Hủy ca</button>}</div>{error&&<p role="alert">{error}</p>}</CatalogDialog>}
  {quota&&<p>{quota.capacity===null?'Chưa thiết lập hạn mức':'Hạn mức '+quota.capacity} · Đã đăng ký {quota.registered} · Còn {quota.remaining} · {quota.closed?'Đã chốt':'Chưa chốt'}</p>}
  {admin&&<div className={styles.controls}>
   <button type="button" className="module-primary" disabled={busy} onClick={()=>{
@@ -222,10 +255,10 @@ export default function OfficeSchedule({token,departmentId,departmentName,member
    <button disabled={busy}>{busy?'Đang lưu…':'Áp dụng cho toàn công ty'}</button>
   </form>
  </CatalogDialog>}
- {manage&&<button type="button" onClick={()=>MO(v=>!v)}>{manageOpen?'Ẩn quản trị lịch':'Quản trị hạn mức và địa điểm'}</button>}{manage&&manageOpen&&<><FormLauncher label="Thiết lập hạn mức" busy={busy} disabled={!locationId}><form onSubmit={e=>{e.preventDefault();void run(()=>request('office/quotas',token,{locationId,days:chosen.length?chosen:[day],capacity:Number(capacity)}))}}>{error&&<p role="alert">{error}</p>}<label>Số lượng đăng ký cho {chosen.length||1} ngày<input type="number" min="0" max="100000" step="1" required value={capacity} onChange={e=>C(e.target.value)}/></label><button disabled={busy||!locationId||(!admin&&!!quota?.closed)}>Lưu số lượng đăng ký</button></form></FormLauncher><button disabled={busy} onClick={()=>closure(true)}>Chốt lịch tuần</button> {admin&&<button disabled={busy} onClick={()=>closure(false)}>Mở lại lịch tuần</button>}</>}
- <button type="button" className="module-primary" disabled={busy||!chosen.length} onClick={()=>{E('');SR([]);setScheduleOpen(true)}}>Đăng ký lịch làm việc</button>
+ {manage&&!company&&<button type="button" onClick={()=>MO(v=>!v)}>{manageOpen?'Ẩn quản trị lịch':'Quản trị hạn mức và địa điểm'}</button>}{manage&&manageOpen&&<><FormLauncher label="Thiết lập hạn mức" busy={busy} disabled={!locationId}><form onSubmit={e=>{e.preventDefault();void run(()=>request('office/quotas',token,{locationId,days:chosen.length?chosen:weekDays,capacity:Number(capacity)}))}}>{error&&<p role="alert">{error}</p>}<label>Số lượng đăng ký cho {chosen.length||7} ngày<input type="number" min="0" max="100000" step="1" required value={capacity} onChange={e=>C(e.target.value)}/></label><button disabled={busy||!locationId||(!admin&&!!quota?.closed)}>Lưu số lượng đăng ký</button></form></FormLauncher></>}
+ {!company&&<button type="button" className="module-primary" disabled={busy||!chosen.length} onClick={()=>{E('');SR([]);setScheduleOpen(true)}}>Đăng ký lịch làm việc</button>}
  {scheduleOpen&&<CatalogDialog title={editId?'Sửa lịch làm việc':'Đăng ký lịch làm việc'} busy={busy} wide onClose={()=>{setScheduleOpen(false);if(editId){EI('');SC([])}}}>
- <form onSubmit={e=>{e.preventDefault();void registerMany()}}>{error&&<p role="alert">{error}</p>}{editId&&<button type="button" disabled={busy} onClick={()=>{EI('');SC([])}}>Thoát sửa lịch</button>}{chooseLocation}{currentLocation&&<a href={mapUrl(currentLocation)} target="_blank" rel="noreferrer">Xem Google Maps</a>}<p>{departmentName} · {chosen.length} ngày. Ca qua đêm chiếm chỗ theo ngày bắt đầu.</p><button type="button" disabled={busy||!!editId||!chosen.length} onClick={()=>SC([])}>Bỏ chọn tất cả</button>{chosen.map(d=><p key={d}>{d}: {availability[d]===undefined?'Đang kiểm tra':!availability[d]?'Không tải được hạn mức':availability[d]?.closed&&!admin?'Đã chốt':!availability[d]?.capacity?'Chưa mở đăng ký':!availability[d]?.remaining?'Hết chỗ':'Còn '+availability[d]?.remaining+' chỗ'}</p>)}{!activeLocation&&<p>Chưa có địa điểm hoạt động. Liên hệ quản trị viên.</p>}{manage&&<label>Nhân viên<select required value={memberId} onChange={e=>M(e.target.value)}><option value="">Chọn nhân viên</option>{selectable.map(m=><option key={m.id} value={m.id}>{m.employeeCode} – {m.employeeName}</option>)}</select></label>}<label>Giờ bắt đầu (VN)<input required type="time" value={start.slice(11)} onChange={e=>A(day+'T'+e.target.value)}/></label><label>Giờ kết thúc (VN)<input required type="time" value={end.slice(11)} onChange={e=>Z(end.slice(0,10)+'T'+e.target.value)}/></label><label><input type="checkbox" checked={end.slice(0,10)>start.slice(0,10)} onChange={e=>Z((e.target.checked?add(day,1):day)+'T'+end.slice(11))}/> Kết thúc vào ngày hôm sau</label><label>Nghỉ (phút)<input required type="number" min="0" step="1" value={rest} onChange={e=>B(e.target.value)}/></label><label>Ghi chú<textarea maxLength={1000} value={note} onChange={e=>N(e.target.value)}/></label><p>Giờ dự kiến: {Math.max(0,(Date.parse(end+'+07:00')-Date.parse(start+'+07:00'))/3600000-Number(rest)/60).toLocaleString('vi-VN',{maximumFractionDigits:2})} giờ</p><button disabled={busy||!memberId||!activeLocation||!eligible}>{editId?'Lưu thay đổi':'Đăng ký '+chosen.length+' ngày'}</button></form>{results.length>0&&<div role="status">{results.map(x=><p key={x.day}>{x.day}: {x.message}</p>)}</div>}</CatalogDialog>}{!scheduleOpen&&results.length>0&&<div role="status">{results.map(x=><p key={x.day}>{x.day}: {x.message}</p>)}</div>}
+ <form onSubmit={e=>{e.preventDefault();void registerMany()}}>{error&&<p role="alert">{error}</p>}{editId&&<button type="button" disabled={busy} onClick={()=>{EI('');SC([]);setScheduleOpen(false)}}>Thoát sửa lịch</button>}{chooseLocation}{currentLocation&&<a href={mapUrl(currentLocation)} target="_blank" rel="noreferrer">Xem Google Maps</a>}<p>{departmentName} · {chosen.length} ngày. Ca qua đêm chiếm chỗ theo ngày bắt đầu.</p><button type="button" disabled={busy||!!editId||!chosen.length} onClick={()=>SC([])}>Bỏ chọn tất cả</button>{chosen.map(d=><p key={d}>{d}: {availability[d]===undefined?'Đang kiểm tra':!availability[d]?'Không tải được hạn mức':availability[d]?.closed&&!admin?'Đã chốt':!availability[d]?.capacity?'Chưa mở đăng ký':!availability[d]?.remaining?'Hết chỗ':'Còn '+availability[d]?.remaining+' chỗ'}</p>)}{!activeLocation&&<p>Chưa có địa điểm hoạt động. Liên hệ quản trị viên.</p>}{manage&&<label>Nhân viên<select required value={memberId} disabled={!!editId} onChange={e=>M(e.target.value)}><option value="">Chọn nhân viên</option>{selectable.filter(m=>!company||m.id===memberId).map(m=><option key={m.id} value={m.id}>{m.employeeCode} – {m.employeeName}</option>)}</select></label>}<label>Giờ bắt đầu (VN)<input required type="time" value={start.slice(11)} onChange={e=>A(day+'T'+e.target.value)}/></label><label>Giờ kết thúc (VN)<input required type="time" value={end.slice(11)} onChange={e=>Z(end.slice(0,10)+'T'+e.target.value)}/></label><label><input type="checkbox" checked={end.slice(0,10)>start.slice(0,10)} onChange={e=>Z((e.target.checked?add(day,1):day)+'T'+end.slice(11))}/> Kết thúc vào ngày hôm sau</label><label>Nghỉ (phút)<input required type="number" min="0" step="1" value={rest} onChange={e=>B(e.target.value)}/></label><label>Ghi chú<textarea maxLength={1000} value={note} onChange={e=>N(e.target.value)}/></label><p>Giờ dự kiến: {Math.max(0,(Date.parse(end+'+07:00')-Date.parse(start+'+07:00'))/3600000-Number(rest)/60).toLocaleString('vi-VN',{maximumFractionDigits:2})} giờ</p><button disabled={busy||!memberId||!activeLocation||!eligible}>{editId?'Lưu thay đổi':'Đăng ký '+chosen.length+' ngày'}</button></form>{results.length>0&&<div role="status">{results.map(x=><p key={x.day}>{x.day}: {x.message}</p>)}</div>}</CatalogDialog>}{!scheduleOpen&&results.length>0&&<div role="status">{results.map(x=><p key={x.day}>{x.day}: {x.message}</p>)}</div>}
  {manage&&manageOpen&&<button type="button" disabled={busy} onClick={()=>{E('');request<History[]>('office/departments/'+departmentId+'/schedule/history',token).then(setHistory).catch(error=>E(error.message));}}>Lịch sử chốt lịch</button>}
  {history&&<CatalogDialog title="Lịch sử chốt lịch" busy={false} onClose={()=>setHistory(null)}>{history.length===0?<p>Chưa có thao tác chốt hoặc mở lại lịch.</p>:<div className={styles.summaryScroll}><table><thead><tr><th>Ngày đầu kỳ</th><th>Thao tác</th><th>Người thực hiện</th><th>Thời điểm</th></tr></thead><tbody>{history.map(row=><tr key={row.id}><td>{row.entityId.split(':').at(-1)}</td><td>{row.action==='CLOSE'?'Chốt':'Mở lại'}</td><td>{row.user.email}</td><td>{display(row.createdAt)}</td></tr>)}</tbody></table></div>}</CatalogDialog>}
  {manage&&manageOpen&&<FormLauncher label="Thêm / sửa địa điểm" busy={busy} wide><form onSubmit={e=>{e.preventDefault();void run(()=>request('office/locations',token,{...loc,departmentId},'POST',true))}}>{error&&<p role="alert">{error}</p>}<h3>Thêm / sửa địa điểm</h3><button type="button" onClick={()=>F(blank)}>Thêm mới</button> <button type="button" disabled={!locationId} onClick={()=>{const l=locations.find(x=>x.id===locationId);if(l)F({code:l.code,name:l.name,address:l.address,mapsUrl:l.mapsUrl??'',latitude:l.latitude?.toString()??'',longitude:l.longitude?.toString()??'',radiusMeters:l.radiusMeters?.toString()??'',active:l.active})}}>Sửa địa điểm đã chọn</button>{(['code','name','address','mapsUrl'] as const).map((k,i)=><label key={k}>{['Mã','Tên','Địa chỉ','Google Maps'][i]}<input required={k!=='mapsUrl'} value={loc[k]} onChange={e=>F(v=>({...v,[k]:e.target.value}))}/></label>)}<label>Vĩ độ GPS<input type="number" min="-90" max="90" step="any" value={loc.latitude} onChange={e=>F(v=>({...v,latitude:e.target.value}))}/></label>
