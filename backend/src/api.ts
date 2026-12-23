@@ -131,6 +131,7 @@ export class ApiController {
  @Get('office/locations/:id/quota-range') async officeQuotaRange(@Headers('authorization') h:string,@Param('id') id:string,@Query('from') from:string,@Query('to') to:string){return office.quotaRange(await checkedModule(h,'schedule'),id,from,to);}
  @Post('office/quotas/company') async officeSaveCompanyQuota(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveCompanyQuota(await checkedModule(h,'schedule'),b??{});}
  @Post('office/quotas') async officeSaveQuota(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.saveQuota(await checkedModule(h,'schedule'),b);}
+ @Get('office/schedule/view') async officeScheduleView(@Headers('authorization') h:string,@Query('departmentId') departmentId:string|undefined,@Query('from') from:string,@Query('to') to:string){return office.scheduleView(await checkedModule(h,'schedule'),departmentId,from,to);}
  @Get('office/departments/:id/schedule/history') async officeScheduleHistory(@Headers('authorization') h:string,@Param('id') id:string){return office.scheduleHistory(await checkedModule(h,'schedule'),id);}
  @Post('office/schedule/closure') async officeClosure(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return office.closeSchedule(await checkedModule(h,'schedule'),b);}
  @Post('office/shifts/:id/cancel') async officeCancelShift(@Headers('authorization') h:string,@Param('id') id:string){return office.cancelShift(await checkedModule(h,'schedule'),id);}

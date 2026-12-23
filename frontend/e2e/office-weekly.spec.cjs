@@ -72,6 +72,8 @@ test('weekly schedule opens on its own URL and exports the selected work locatio
  await expect(page.getByRole('navigation',{name:'Chức năng văn phòng'})).toBeVisible();
  await page.goForward();
  await expect(page.getByRole('heading',{name:'Lịch làm việc',level:1})).toBeVisible();
+ await expect(page.getByRole('combobox',{name:'Phòng ban',exact:true})).toHaveValue('');
+ await expect(page.getByRole('row',{name:/Nguyễn Văn Mẫu/})).toBeVisible();
  await page.getByRole('combobox',{name:'Phòng ban',exact:true}).selectOption(department.id);
  await page.getByLabel('Ngày xem').fill(date);
  await page.getByRole('button',{name:'Thiết lập hạn mức toàn công ty'}).click();
@@ -98,6 +100,15 @@ test('weekly schedule opens on its own URL and exports the selected work locatio
  expect(book.worksheets.map(sheet=>sheet.name)).toEqual(['Tổng hợp','Chi tiết','Số lượng']);
  expect(book.getWorksheet('Chi tiết').getCell('B3').value).toBe('001');
  expect(book.getWorksheet('Chi tiết').getCell('K3').value).toBe(8);
+ await page.getByRole('combobox',{name:'Phòng ban',exact:true}).selectOption('');
+ await page.getByLabel('Ngày xem').fill(date);
+ await expect(page.getByRole('button',{name:/Nguyễn Văn Mẫu · 001/})).toBeVisible();
+ page.once('dialog',dialog=>dialog.accept());
+ await page.getByRole('button',{name:'Khóa tuần',exact:true}).click();
+ await expect(page.getByText('Tuần đã khóa',{exact:true})).toBeVisible();
+ page.once('dialog',dialog=>dialog.accept());
+ await page.getByRole('button',{name:'Mở khóa tuần',exact:true}).click();
+ await expect(page.getByText('Tuần chưa khóa',{exact:true})).toBeVisible();
  if(process.env.WEEKLY_SAMPLE_XLSX)await file.saveAs(process.env.WEEKLY_SAMPLE_XLSX);
  await page.setViewportSize({width:390,height:844});
  await expect(page.getByRole('heading',{name:'Lịch làm việc',level:1})).toBeVisible();
