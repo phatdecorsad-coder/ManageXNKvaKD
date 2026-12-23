@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect,useState,type FormEvent} from 'react';
+import {useEffect,useState,type FormEvent,type ReactNode} from 'react';
 import AvatarInput from './avatar-input';
 import CatalogDialog from './catalog-dialog';
 import {request} from './api-client';
@@ -9,7 +9,7 @@ import styles from './office-carousel.module.css';
 type Slide={id:string;image:string;caption:string};
 const particles=['🎁','♥','✦','🎁','♥','✺','✦','♥'];
 
-export default function OfficeCarousel({token,admin,title,dashboard=false}:{token:string;admin:boolean;title:string;dashboard?:boolean}){
+export default function OfficeCarousel({token,admin,title,dashboard=false}:{token:string;admin:boolean;title:ReactNode;dashboard?:boolean}){
  const [slides,setSlides]=useState<Slide[]>([]);
  const [index,setIndex]=useState(0);
  const [paused,setPaused]=useState(false);

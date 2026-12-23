@@ -151,13 +151,44 @@
  font-size:1.05rem;white-space:nowrap;letter-spacing:-.025em
 }
 .company-wordmark {
- color:#b91c1c;
- text-shadow:0 1px 1px #7f1d1d38,0 2px 4px #ef444438;
+ --wordmark-red:#af151b;
+ --wordmark-gradient:radial-gradient(ellipse at 28% 16%,#d93930 0%,#bd171e 42%,#99151b 85%);
+ --wordmark-glow:#dc262645;
+ color:var(--wordmark-red);
 }
-.dark .company-wordmark,.sidebar .company-wordmark,.office-welcome .company-wordmark,
+.dark .company-wordmark,.sidebar .company-wordmark,
 .company-wordmark.company-wordmark-on-dark {
- color:#ff7777;
- text-shadow:0 1px 2px #450a0a,0 2px 5px #dc262673;
+ --wordmark-red:#ff7770;
+ --wordmark-gradient:radial-gradient(ellipse at 27% 12%,#ffb18e 0%,#ff786d 34%,#ff535a 78%,#f94d54 100%);
+ --wordmark-glow:#ff514d85;
+}
+@supports (background-clip:text) or (-webkit-background-clip:text) {
+ .company-wordmark {
+  background-image:var(--wordmark-gradient);
+  background-size:135% 150%;
+  background-position:0 0;
+  background-clip:text;
+  -webkit-background-clip:text;
+  color:transparent;
+  transition:background-position .28s ease,filter .28s ease;
+ }
+}
+.navbar-brand:focus-visible .company-wordmark {
+ background-position:90% 75%;
+ filter:drop-shadow(0 0 5px var(--wordmark-glow));
+}
+@media (hover:hover) {
+ .company-wordmark:hover,.navbar-brand:hover .company-wordmark {
+  background-position:90% 75%;
+  filter:drop-shadow(0 0 5px var(--wordmark-glow));
+ }
+}
+@media (prefers-reduced-motion:reduce) {
+ .company-wordmark {transition:none}
+ .company-wordmark:hover,.navbar-brand:is(:hover,:focus-visible) .company-wordmark {background-position:0 0}
+}
+@media (forced-colors:active) {
+ .company-wordmark {background:none;color:CanvasText;filter:none}
 }
 .navbar-search {position:relative;flex:1;min-width:140px;max-width:380px}
 .navbar-search-field {
