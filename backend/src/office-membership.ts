@@ -7,7 +7,7 @@ function required(value:unknown,max:number){
 }
 export function membershipFields(body:Record<string,unknown>){
  const departmentId=required(body.departmentId,120),employeeCode=required(body.employeeCode,40),employeeName=required(body.employeeName,120);
- if(typeof body.manager!=='boolean'||typeof body.approved!=='boolean'||typeof body.hourlyRate!=='string'||!/^d{1,12}(.d{1,2})?$/.test(body.hourlyRate))
+ if(typeof body.manager!=='boolean'||typeof body.approved!=='boolean'||typeof body.hourlyRate!=='string'||!/^[0-9]{1,12}([.][0-9]{1,2})?$/.test(body.hourlyRate))
   throw new BadRequestException('Quyền hoặc đơn giá không hợp lệ.');
  return {departmentId,employeeCode,employeeName,manager:body.manager,approved:body.approved,hourlyRate:new Prisma.Decimal(body.hourlyRate)};
 }
