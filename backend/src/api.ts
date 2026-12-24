@@ -1,5 +1,6 @@
 import type {IncomingMessage} from 'node:http';
 import {maintenanceDefaults,validateMaintenance} from './office-maintenance';
+import {CommunityChat} from './community-chat';
 import {OfficeService} from './office';
 import {analyzeQuotationTemplate,generateQuotationTemplate,readQuotationTemplateUpload} from './quotation-template';
 import {PeriodService} from './period';
@@ -20,6 +21,8 @@ const catalog=new CatalogService(database), trade=new TradeService(database), in
 const shipping=new ShippingService(database);
 const system=new SystemService(database);
 const office=new OfficeService(database);
+const chat=new CommunityChat(database);
+async function chatActor(h:string){return sessionClaims(await checkedToken(h))!.id;}
 function token(h:string|undefined){if(!h?.startsWith('Bearer '))throw new UnauthorizedException();return h.slice(7);}
 const attempts=new Map<string,{count:number;until:number}>();
 function limit(key:string,max:number){const now=Date.now();for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k);if(attempts.size>=10000&&!attempts.has(key))throw new HttpException('Too many requests',429);const v=attempts.get(key)??{count:0,until:now+15*60*1000};if(v.count>=max)throw new HttpException('Too many attempts',429);v.count++;attempts.set(key,v);}
@@ -34,6 +37,25 @@ async function checkedModule(h:string|undefined,module:string){const t=await che
 async function checkedToken(h:string|undefined,allowPasswordChange=false){const t=token(h),claims=sessionClaims(t);if(!claims)throw new UnauthorizedException();const u=await database.user.findUnique({where:{id:claims.id},select:{active:true,sessionVersion:true}});if(!u?.active||u.sessionVersion!==claims.version)throw new UnauthorizedException();if(!allowPasswordChange&&(await database.setting.findUnique({where:{key:'password-change-required:'+claims.id}}))?.value===true)throw new ForbiddenException('Cần đổi mật khẩu');return t;}
 @Controller()
 export class ApiController {
+ @Post('community/presence') async communityPeople(@Headers('authorization') h:string){return chat.people(await chatActor(h));}
+ @Get('community/messages') async communityMessages(@Headers('authorization') h:string,@Query('peer') peer?:string,@Query('before') before?:string){return chat.messages(await chatActor(h),peer,before);}
+ @Post('community/messages') async communitySend(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){const id=await chatActor(h);limit('community-write:'+id,240);return chat.send(id,b??{});}
+ @Post('community/read') async communityRead(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return chat.read(await chatActor(h),String(b?.peer??''),String(b?.lastId??''));}
+ @Post('community/upload') async communityUpload(@Headers('authorization') h:string,@Query('peer') peer:string,@Query('name') name:string,@Query('mime') mime:string,@Query('voice') voice:string,@Req() req:IncomingMessage){
+  const id=await chatActor(h);limit('community-upload:'+id,30);
+  if(req.headers['content-type']!=='application/octet-stream')throw new BadRequestException('Tệp không hợp lệ.');
+  return chat.upload(id,req,req.headers['content-length'],peer,name,mime,voice==='1');
+ }
+ @Get('community/messages/:id/file') async communityFile(@Headers('authorization') h:string,@Param('id') id:string){
+  const file=await chat.attachment(await chatActor(h),id);return new StreamableFile(file.data,{type:file.mime??'application/octet-stream',disposition:'attachment'});
+ }
+ @Post('community/messages/:id/reaction') async communityReaction(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return chat.react(await chatActor(h),id,b?.emoji);}
+ @Delete('community/messages/:id') async communityRemove(@Headers('authorization') h:string,@Param('id') id:string){return chat.remove(await chatActor(h),id);}
+ @Get('community/calls/incoming') async communityIncoming(@Headers('authorization') h:string){return (await chat.incoming(await chatActor(h)))??{};}
+ @Get('community/calls/:id') async communityCallState(@Headers('authorization') h:string,@Param('id') id:string){return chat.callState(await chatActor(h),id);}
+ @Post('community/calls') async communityCall(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){const id=await chatActor(h);limit('community-call:'+id,30);return chat.call(id,b??{});}
+ @Post('community/calls/:id') async communityChangeCall(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:Record<string,unknown>){return chat.changeCall(await chatActor(h),id,b??{});}
+
  @Post('auth/register') async register(@Body() b:Record<string,unknown>,@Ip() ip:string){limit('register:'+ip,5);return system.register(b);}
  @Post('auth/forgot-password') async forgotPassword(@Body() b:Record<string,unknown>,@Ip() ip:string){limit('forgot:'+ip,5);return system.requestReset(b);}
  @Get('account-requests') async accountRequests(@Headers('authorization') h:string){return system.accountRequests(await checkedToken(h));}
