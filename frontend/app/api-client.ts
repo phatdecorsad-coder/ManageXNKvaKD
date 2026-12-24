@@ -13,7 +13,7 @@ function completionMessage(path:string,method:string){
 export async function request<T>(path:string,token?:string,body?:unknown,method?:string,showValidationError=false,responseType?:'blob'):Promise<T>{
  const route=path.replace(/^\//,'');
  const verb=(method??(body===undefined?'GET':'POST')).toUpperCase();
- const announce=['POST','PUT','PATCH','DELETE'].includes(verb)&&!silentActions.has(route.split('?')[0]);
+ const announce=['POST','PUT','PATCH','DELETE'].includes(verb)&&!route.startsWith('community/')&&!silentActions.has(route.split('?')[0]);
  try{
   if(!base)throw new Error('Chưa cấu hình địa chỉ API');
   const binary=body instanceof Blob;

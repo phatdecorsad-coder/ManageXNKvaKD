@@ -549,3 +549,49 @@ model OfficeGeneratedDocument {
  createdAt DateTime @default(now())
  @@index([createdBy,createdAt])
 }
+
+model CommunityMessage {
+ id String @id @default(uuid())
+ senderId String
+ recipientId String?
+ body String
+ kind String
+ createdAt DateTime @default(now())
+ readAt DateTime?
+ fileName String?
+ mime String?
+ fileSize Int?
+ attachment CommunityAttachment?
+ reactions CommunityReaction[]
+ @@index([recipientId, createdAt, id])
+ @@index([senderId, recipientId, createdAt])
+}
+model CommunityAttachment {
+ messageId String @id
+ message CommunityMessage @relation(fields:[messageId], references:[id], onDelete:Cascade)
+ data Bytes
+}
+model CommunityReaction {
+ messageId String
+ message CommunityMessage @relation(fields:[messageId], references:[id], onDelete:Cascade)
+ userId String
+ emoji String
+ @@id([messageId,userId])
+}
+model CommunityPresence {
+ userId String @id
+ seenAt DateTime
+}
+model CommunityCall {
+ id String @id @default(uuid())
+ callerId String
+ calleeId String
+ mode String
+ status String
+ offer Json
+ answer Json?
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ @@index([calleeId,status,createdAt])
+ @@index([callerId,status,createdAt])
+}
