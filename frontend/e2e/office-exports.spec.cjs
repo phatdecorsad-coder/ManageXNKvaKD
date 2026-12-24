@@ -88,6 +88,11 @@ test('office admin edits attendance, grants one edit and downloads branded atten
  await employeePage.getByRole('navigation',{name:'Chức năng văn phòng'}).getByRole('link',{name:'Chấm công',exact:true}).click();
  await employeePage.getByRole('button',{name:'Chấm công bằng camera',exact:true}).click();
  await expect(employeePage.getByText(/Đã lấy GPS.*Ngoài lịch/)).toBeVisible();
+ await employeePage.getByLabel('Khai giờ hành chính và ngoài giờ').check();
+ await employeePage.getByLabel('Giờ hành chính',{exact:true}).fill('8');
+ await employeePage.getByLabel('Giờ ngoài giờ',{exact:true}).fill('2');
+ await employeePage.getByLabel('Đơn giá ngoài giờ (VNĐ/giờ)',{exact:true}).fill('50000');
+ await expect(employeePage.getByText(/Dự kiến 10 giờ.*Tiền ngoài giờ 100/)).toBeVisible();
  await employeePage.waitForFunction(()=>document.querySelector('video')?.videoWidth===320);
  await page.context().setGeolocation({latitude:10.81,longitude:106.71,accuracy:12});
  await employeePage.getByRole('button',{name:'Chụp ảnh',exact:true}).click();
