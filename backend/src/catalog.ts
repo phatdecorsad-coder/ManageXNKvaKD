@@ -67,7 +67,7 @@ export class CatalogService {
   async orderPrice(token:string,id:string,direction:string){
     const user=await authorize(this.db,token,'products','read');
     const inbound=isPurchase(checkPriceAccess(user,direction));
-    const product=await this.db.product.findUnique({where:{id},select:inbound?{purchasePrice:true}:{salePrice:true}});
+    const product=await this.db.product.findUnique({where:{id},select:{purchasePrice:true,salePrice:true}});
     if(!product)throw new BadRequestException('Không tìm thấy hàng hóa.');
     return {orderPriceVnd:inbound?product.purchasePrice:product.salePrice};
   }
