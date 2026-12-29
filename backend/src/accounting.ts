@@ -43,7 +43,7 @@ export class AccountingService {
  if(!id) throw new UnauthorizedException();
  const user=await this.db.user.findUnique({where:{id}});
  if(!user?.active) throw new UnauthorizedException();
- if(!allowed(user.role,'finance',action)) throw new ForbiddenException();
+ if(!allowed(user,'finance',action)) throw new ForbiddenException();
  return user;
  }
  async openingList(token:string,type:string,page=1){await this.auth(token,'read');if(type!=='PAYABLE'&&type!=='RECEIVABLE'||!Number.isSafeInteger(page)||page<1||page>100000)throw new BadRequestException('Invalid filter');const rows=await this.db.openingDebt.findMany({where:{type},include:{partner:true,payments:true},orderBy:{code:'asc'},skip:(page-1)*50,take:50});return rows.map(r=>{const paid=r.payments.reduce((s,p)=>s.plus(p.amountVnd),zero),remaining=r.amount.minus(paid);return {id:r.id,code:r.code,partner:r.partner.name,amount:r.amount,paid,remaining,dueAt:r.dueAt,overdue:remaining.gt(0)&&!!r.dueAt&&new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(r.dueAt)<new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date())};});}

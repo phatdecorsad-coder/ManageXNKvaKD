@@ -1,18 +1,62 @@
 import {PrismaClient,Prisma,Role} from '@prisma/client';
 import {BadRequestException,ForbiddenException,UnauthorizedException} from '@nestjs/common';
 import {readSession,hashPassword,verifyPassword} from './auth';
-import {allowed} from './access';
+import {allowed,rolesOf,type Principal} from './access';
 import {assignMemberships} from './office-membership';
-const select={id:true,email:true,role:true,active:true,createdAt:true} as const;
+const select={id:true,email:true,role:true,additionalRoles:true,active:true,createdAt:true} as const;
+function publicUser<T extends Principal>(user:T){
+ const {additionalRoles,...rest}=user;
+ return {...rest,roles:rolesOf(user)};
+}
+function parseRoles(input:unknown){
+ const values=Object.values(Role);
+ if(!Array.isArray(input)||input.length<1||input.length>values.length||
+  input.some(r=>!values.includes(r as Role))||new Set(input).size!==input.length)
+  throw new BadRequestException('Chọn ít nhất một vai trò hợp lệ, không trùng lặp.');
+ const roles=values.filter(r=>input.includes(r));
+ // ADMIN is always primary so legacy admin-only checks remain authoritative.
+ return {role:roles[0],additionalRoles:roles.slice(1)};
+}
+function grants(b:Record<string,unknown>){
+ if('roles' in b&&'role' in b)throw new BadRequestException('Chỉ gửi một định dạng vai trò.');
+ return parseRoles('roles' in b?b.roles:[b.role]);
+}
 function password(v:unknown){if(typeof v!=='string'||v.length<12||v.length>256)throw new BadRequestException('Password must be 12–256 characters');return v;}
 export class SystemService{
  constructor(private db:PrismaClient){}
  private async auth(token:string){const id=readSession(token);if(!id)throw new UnauthorizedException();const u=await this.db.user.findUnique({where:{id}});if(!u?.active)throw new UnauthorizedException();return u;}
- async users(token:string){const u=await this.auth(token);if(!allowed(u.role,'users','read'))throw new ForbiddenException();return this.db.user.findMany({select,orderBy:{email:'asc'},take:500});}
- async create(token:string,b:Record<string,unknown>){const u=await this.auth(token);if(u.role!=='ADMIN')throw new ForbiddenException();if(typeof b.email!=='string'||b.email.length>254||!/^\S+@\S+\.\S+$/.test(b.email)||!Object.values(Role).includes(b.role as Role))throw new BadRequestException('Invalid account');const passwordHash=hashPassword(password(b.password));return this.db.$transaction(async tx=>{const v=await tx.user.create({data:{email:(b.email as string).trim().toLowerCase(),role:b.role as Role,passwordHash},select});if(b.memberships!==undefined)await assignMemberships(tx,u.id,v.id,b.memberships,true);await tx.audit.create({data:{userId:u.id,action:'CREATE',entity:'User',entityId:v.id}});return v;},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:20000});}
- async update(token:string,id:string,b:Record<string,unknown>){const u=await this.auth(token);if(u.role!=='ADMIN'||u.id===id)throw new ForbiddenException();if(!Object.values(Role).includes(b.role as Role)||typeof b.active!=='boolean')throw new BadRequestException('Invalid account');return this.db.$transaction(async tx=>{const v=await tx.user.update({where:{id},data:{role:b.role as Role,active:b.active as boolean,sessionVersion:{increment:1}},select});if(v.active)await tx.setting.deleteMany({where:{key:'registration-pending:'+id}});await tx.audit.create({data:{userId:u.id,action:'UPDATE_ACCESS',entity:'User',entityId:id}});return v;},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});}
+ async users(token:string){const u=await this.auth(token);if(!allowed(u,'users','read'))throw new ForbiddenException();return (await this.db.user.findMany({select,orderBy:{email:'asc'},take:500})).map(publicUser);}
+ async create(token:string,b:Record<string,unknown>){const u=await this.auth(token);if(u.role!=='ADMIN')throw new ForbiddenException();if(typeof b.email!=='string'||b.email.length>254||!/^\S+@\S+\.\S+$/.test(b.email))throw new BadRequestException('Invalid account');const permission=grants(b);const passwordHash=hashPassword(password(b.password));return this.db.$transaction(async tx=>{const v=await tx.user.create({data:{email:(b.email as string).trim().toLowerCase(),...permission,passwordHash},select});if(b.memberships!==undefined)await assignMemberships(tx,u.id,v.id,b.memberships,true);await tx.audit.create({data:{userId:u.id,action:'CREATE',entity:'User',entityId:v.id}});return publicUser(v);},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable,timeout:20000});}
+ async update(token:string,id:string,b:Record<string,unknown>){
+  const u=await this.auth(token);
+  if(u.role!=='ADMIN'||u.id===id)throw new ForbiddenException();
+  const changing='roles' in b||'role' in b;
+  if(('active' in b&&typeof b.active!=='boolean')||(!changing&&typeof b.active!=='boolean'))
+   throw new BadRequestException('Trạng thái tài khoản không hợp lệ.');
+  const permission=changing?grants(b):undefined;
+  return this.db.$transaction(async tx=>{
+   const current=await tx.user.findUnique({where:{id},select});
+   if(!current)throw new BadRequestException('Không tìm thấy tài khoản.');
+   if(permission?.role==='ADMIN'&&await tx.setting.findUnique({where:{key:'registration-pending:'+id}}))
+    throw new ForbiddenException('Không thể cấp quyền Quản trị khi duyệt đăng ký mới.');
+   if('expectedRoles' in b){
+    const expected=parseRoles(b.expectedRoles);
+    if(rolesOf(expected).join(',')!==rolesOf(current).join(','))
+     throw new BadRequestException('Vai trò đã thay đổi. Tải lại danh sách tài khoản trước khi lưu.');
+   }
+   // A status-only change cannot replace grants. Legacy callers must not flatten a multi-role user.
+   if('role' in b&&current.additionalRoles.length&&b.role!==current.role)
+    throw new BadRequestException('Hãy tải lại trang và chọn đầy đủ vai trò.');
+   const fields='role' in b&&current.additionalRoles.length?{}:permission;
+   const v=await tx.user.update({where:{id},data:{...fields,
+    ...(typeof b.active==='boolean'?{active:b.active}:{}),sessionVersion:{increment:1}},select});
+   if(v.active)await tx.setting.deleteMany({where:{key:'registration-pending:'+id}});
+   await tx.audit.create({data:{userId:u.id,action:'UPDATE_ACCESS',entity:'User',entityId:id}});
+   return publicUser(v);
+  },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+ }
  async changePassword(token:string,b:Record<string,unknown>){const u=await this.auth(token);if(typeof b.current!=='string'||!verifyPassword(b.current,u.passwordHash))throw new UnauthorizedException('Invalid current password');const passwordHash=hashPassword(password(b.password));await this.db.$transaction(async tx=>{const result=await tx.user.updateMany({where:{id:u.id,passwordHash:u.passwordHash},data:{passwordHash,sessionVersion:{increment:1}}});if(result.count!==1)throw new BadRequestException('Password changed concurrently');await tx.setting.deleteMany({where:{key:'password-change-required:'+u.id}});await tx.audit.create({data:{userId:u.id,action:'CHANGE_PASSWORD',entity:'User',entityId:u.id}});});return {ok:true};}
- async audit(token:string,page:number){const u=await this.auth(token);if(!allowed(u.role,'audit','read'))throw new ForbiddenException();if(!Number.isSafeInteger(page)||page<1||page>100000)throw new BadRequestException('Invalid page');return this.db.audit.findMany({include:{user:{select:{email:true}}},orderBy:[{createdAt:'desc'},{id:'desc'}],skip:(page-1)*50,take:50});}
+ async audit(token:string,page:number){const u=await this.auth(token);if(!allowed(u,'audit','read'))throw new ForbiddenException();if(!Number.isSafeInteger(page)||page<1||page>100000)throw new BadRequestException('Invalid page');return this.db.audit.findMany({include:{user:{select:{email:true}}},orderBy:[{createdAt:'desc'},{id:'desc'}],skip:(page-1)*50,take:50});}
  async settings(token:string){const u=await this.auth(token);return this.db.setting.findUnique({where:{key:'company'}});}
  async sidebarWatermark(token:string){
   await this.auth(token);
@@ -38,7 +82,7 @@ export class SystemService{
    return {image};
   });
  }
- async saveSettings(token:string,b:Record<string,unknown>){const u=await this.auth(token);if(!allowed(u.role,'settings','write'))throw new ForbiddenException();const value:Record<string,string>={};for(const k of ['name','taxCode','address','phone','email']){if(typeof b[k]!=='string'||(b[k] as string).length>500)throw new BadRequestException('Invalid company field');value[k]=(b[k] as string).trim();}if(!value.name)throw new BadRequestException('Company name required');if(b.logo!==undefined){if(typeof b.logo!=='string'||b.logo.length>350000)throw new BadRequestException('Invalid logo');if(b.logo){const m=/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(b.logo);if(!m)throw new BadRequestException('Logo must be PNG or JPEG');const bytes=Buffer.from(m[2],'base64');if(bytes.length>262144||!(m[1]==='png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes.subarray(0,3).equals(Buffer.from([255,216,255]))))throw new BadRequestException('Invalid logo image');}value.logo=b.logo;}return this.db.$transaction(async tx=>{if(b.website!==undefined){
+ async saveSettings(token:string,b:Record<string,unknown>){const u=await this.auth(token);if(!allowed(u,'settings','write'))throw new ForbiddenException();const value:Record<string,string>={};for(const k of ['name','taxCode','address','phone','email']){if(typeof b[k]!=='string'||(b[k] as string).length>500)throw new BadRequestException('Invalid company field');value[k]=(b[k] as string).trim();}if(!value.name)throw new BadRequestException('Company name required');if(b.logo!==undefined){if(typeof b.logo!=='string'||b.logo.length>350000)throw new BadRequestException('Invalid logo');if(b.logo){const m=/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(b.logo);if(!m)throw new BadRequestException('Logo must be PNG or JPEG');const bytes=Buffer.from(m[2],'base64');if(bytes.length>262144||!(m[1]==='png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):bytes.subarray(0,3).equals(Buffer.from([255,216,255]))))throw new BadRequestException('Invalid logo image');}value.logo=b.logo;}return this.db.$transaction(async tx=>{if(b.website!==undefined){
  const website=b.website;
  if(typeof website!=='string'||website.trim().length>500)throw new BadRequestException('Website không hợp lệ.');
  value.website=website.trim();
@@ -57,6 +101,6 @@ export class SystemService{
 
  async register(b:Record<string,unknown>){const email=accountEmail(b.email),passwordHash=hashPassword(password(b.password));await this.db.$transaction(async tx=>{const existing=await tx.user.findUnique({where:{email}});if(existing)return;const u=await tx.user.create({data:{email,passwordHash,role:'SALES',active:false}});await tx.setting.create({data:{key:'registration-pending:'+u.id,value:true}});},{isolationLevel:Prisma.TransactionIsolationLevel.Serializable}).catch(e=>{if(e instanceof Prisma.PrismaClientKnownRequestError&&e.code==='P2002')return;throw e});return {ok:true}}
  async requestReset(b:Record<string,unknown>){const email=accountEmail(b.email);const u=await this.db.user.findUnique({where:{email}});if(u?.active&&u.role!=='ADMIN'){const key='reset-request:'+u.id;await this.db.setting.upsert({where:{key},create:{key,value:{requestedAt:new Date().toISOString()}},update:{value:{requestedAt:new Date().toISOString()}}})}return {ok:true}}
- async accountRequests(token:string){const u=await this.auth(token);if(u.role!=='ADMIN')throw new ForbiddenException();const rows=await this.db.setting.findMany({where:{OR:[{key:{startsWith:'registration-pending:'}},{key:{startsWith:'reset-request:'}}]},take:500,orderBy:{key:'asc'}});const ids=rows.map(r=>r.key.split(':')[1]);const users=await this.db.user.findMany({where:{id:{in:ids}},select});return rows.flatMap(r=>{const user=users.find(x=>x.id===r.key.split(':')[1]);return user?[{user,kind:r.key.startsWith('registration-')?'REGISTRATION':'RESET',details:r.value}]:[]})}
+ async accountRequests(token:string){const u=await this.auth(token);if(u.role!=='ADMIN')throw new ForbiddenException();const rows=await this.db.setting.findMany({where:{OR:[{key:{startsWith:'registration-pending:'}},{key:{startsWith:'reset-request:'}}]},take:500,orderBy:{key:'asc'}});const ids=rows.map(r=>r.key.split(':')[1]);const users=await this.db.user.findMany({where:{id:{in:ids}},select});return rows.flatMap(r=>{const user=users.find(x=>x.id===r.key.split(':')[1]);return user?[{user:publicUser(user),kind:r.key.startsWith('registration-')?'REGISTRATION':'RESET',details:r.value}]:[]})}
 }
 function accountEmail(v:unknown){if(typeof v!=='string'||v.length>254||!/^\S+@\S+\.\S+$/.test(v.trim()))throw new BadRequestException('Email không hợp lệ');return v.trim().toLowerCase()}

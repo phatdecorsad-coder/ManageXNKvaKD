@@ -15,7 +15,7 @@ const orderLinks={
 type Metric={destination:string;label:string;value:string|number|null};
 type OrderFilter=keyof typeof orderLinks;
 
-export default function RoleDashboard({token,role,navigate}:{token:string;role:string;navigate:(page:string)=>void}){
+export default function RoleDashboard({token,roles,navigate}:{token:string;roles:readonly string[];navigate:(page:string)=>void}){
  const [now,setNow]=useState<Date|null>(null);
  const [metrics,setMetrics]=useState<Metric[]>([]);
  useEffect(()=>{
@@ -30,23 +30,23 @@ export default function RoleDashboard({token,role,navigate}:{token:string;role:s
    return value.then(value=>({destination,label,value}),()=>({destination,label,value:null}));
   }
   const tasks=[metric('Hàng hóa','Mặt hàng trong danh mục',products(token,'',1,false).then(result=>result.total))];
-  if(role==='WAREHOUSE'){
+  if(roles.includes('WAREHOUSE')){
    tasks.push(metric('Tồn kho','Kho hàng',request<unknown[]>('warehouses',token).then(rows=>rows.length)));
   }
-  for(const [direction,destination] of orderLinks[role as OrderFilter]??[]){
+  for(const role of roles)for(const [direction,destination] of orderLinks[role as OrderFilter]??[]){
    tasks.push(metric(destination,'Đơn gần đây · '+destination,request<unknown[]>('orders?direction='+direction+'&page=1',token).then(rows=>rows.length)));
   }
   Promise.all(tasks).then(rows=>{if(active)setMetrics(rows)});
   return ()=>{active=false};
- },[token,role]);
+ },[token,roles]);
  const shortcuts=['Quản lý văn phòng','Giấy tờ công ty',
-  ...(role==='WAREHOUSE'?['Nhập xuất kho']:[]),
-  ...(role==='SALES'?['Khách hàng']:[]),
-  ...(role==='TRADE'?['Nhà cung cấp','Vận chuyển','Chứng từ']:[]),
+  ...(roles.includes('WAREHOUSE')?['Nhập xuất kho']:[]),
+  ...(roles.includes('SALES')?['Khách hàng']:[]),
+  ...(roles.includes('TRADE')?['Nhà cung cấp','Vận chuyển','Chứng từ']:[]),
  ];
  return <div className="dashboard">
   <section className={styles.overview} aria-label="Tổng quan công việc">
-   <div><h2>Tổng quan công việc</h2>{titles[role]&&<p>{titles[role]}</p>}</div>
+   <div><h2>Tổng quan công việc</h2><p>{roles.map(r=>titles[r]).filter(Boolean).join(' · ')}</p></div>
    <div className={styles.clock}>
     <time dateTime={now?.toISOString()}>{now?clock.format(now):'—'}</time>
     {now&&<span>{calendar.format(now)} · Giờ Việt Nam</span>}

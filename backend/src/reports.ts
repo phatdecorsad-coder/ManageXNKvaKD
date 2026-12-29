@@ -13,7 +13,7 @@ export class ReportsService {
  if(!id) throw new UnauthorizedException();
  const u=await this.db.user.findUnique({where:{id}});
  if(!u?.active) throw new UnauthorizedException();
- if(!allowed(u.role,'finance',action)) throw new ForbiddenException();
+ if(!allowed(u,'finance',action)) throw new ForbiddenException();
  return u;
  }
  async monthly(token:string,month:string) {

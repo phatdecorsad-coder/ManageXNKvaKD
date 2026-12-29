@@ -1,3 +1,4 @@
+import {rolesOf} from './access';
 import type {IncomingMessage} from 'node:http';
 import {maintenanceDefaults,validateMaintenance} from './office-maintenance';
 import {CommunityChat} from './community-chat';
@@ -178,7 +179,7 @@ export class ApiController {
  const email=b.email.trim().toLowerCase();limit('ip:'+ip,100);limit('account:'+email,10);
  const u=await database.user.findUnique({where:{email}});
  if(!u?.active||!verifyPassword(b.password,u.passwordHash))throw new UnauthorizedException('Invalid credentials');
- attempts.delete('account:'+email);const mustChangePassword=(await database.setting.findUnique({where:{key:'password-change-required:'+u.id}}))?.value===true;return {token:issueSession(u.id,u.sessionVersion),role:u.role,mustChangePassword};
+ attempts.delete('account:'+email);const mustChangePassword=(await database.setting.findUnique({where:{key:'password-change-required:'+u.id}}))?.value===true;return {token:issueSession(u.id,u.sessionVersion),role:u.role,roles:rolesOf(u),mustChangePassword};
  }
  @Get('users') async users(@Headers('authorization') h:string){return system.users(await checkedToken(h));}
  @Post('users') async createUser(@Headers('authorization') h:string,@Body() b:Record<string,unknown>){return system.create(await checkedToken(h),b);}

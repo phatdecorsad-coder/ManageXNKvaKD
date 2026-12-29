@@ -25,6 +25,9 @@ test('admin sets departments while creating an account and adds another later',a
  await create.getByLabel('Email',{exact:true}).fill(email);
  await create.getByLabel('Mật khẩu ban đầu').fill(password);
  await create.getByLabel('Nhập lại mật khẩu').fill(password);
+ await expect(create.getByRole('button',{name:'Tạo tài khoản',exact:true})).toBeDisabled();
+ await create.getByRole('checkbox',{name:'Kinh doanh',exact:true}).check();
+ await create.getByRole('checkbox',{name:'Kho',exact:true}).check();
  for(let i=0;i<2;i++){
   await create.getByRole('button',{name:'+ Thêm phòng ban',exact:true}).click();
   const assignment=create.getByRole('group',{name:'Phòng ban '+(i+1),exact:true});
@@ -36,6 +39,7 @@ test('admin sets departments while creating an account and adds another later',a
  await create.getByRole('button',{name:'Tạo tài khoản',exact:true}).click();
  await expect(create).toHaveCount(0);
  const row=page.getByRole('row').filter({hasText:email});
+ await expect(row.getByRole('button',{name:/Vai trò hệ thống/})).toHaveText(/Kho · Kinh doanh/);
  await row.getByRole('button',{name:'Liên kết phòng ban'}).click();
  const editor=page.getByRole('dialog',{name:'Phòng ban · '+email});
  await expect(editor.getByText(departments[0].name+' · Quản lý', {exact:false})).toBeVisible();
