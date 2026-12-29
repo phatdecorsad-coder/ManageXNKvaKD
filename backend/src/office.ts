@@ -1,3 +1,4 @@
+import {hasRole} from './access';
 import {assignMemberships} from './office-membership';
 import {randomUUID} from 'node:crypto';
 import {cashPost} from './cash';
@@ -431,12 +432,12 @@ export class OfficeService{
  }
  private async exportActor(token:string){
   const user=await this.actor(token);
-  if(!['ADMIN','ACCOUNTANT'].includes(user.role))throw new ForbiddenException();
+  if(!hasRole(user,'ADMIN','ACCOUNTANT'))throw new ForbiddenException();
   return user;
  }
  async peopleSummary(token:string,month:string,kind:'attendance'|'payroll',personId?:string){
   const actor=await this.actor(token);
-  const privileged=actor.role==='ADMIN'||actor.role==='ACCOUNTANT';
+  const privileged=hasRole(actor,'ADMIN','ACCOUNTANT');
   if(personId&&personId!==actor.id&&!privileged)throw new ForbiddenException();
   const {start,end}=attendancePeriod(month);
   const person=personId||actor.id;

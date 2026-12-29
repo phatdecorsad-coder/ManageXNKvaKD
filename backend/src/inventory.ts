@@ -20,7 +20,7 @@ export class InventoryService {
  if(!id) throw new UnauthorizedException();
  const user=await this.db.user.findUnique({where:{id}});
  if(!user?.active) throw new UnauthorizedException();
- if(!allowed(user.role,'warehouse',action)) throw new ForbiddenException();
+ if(!allowed(user,'warehouse',action)) throw new ForbiddenException();
  return user;
  }
  async slipTemplate(token:string,direction:string,input?:Record<string,unknown>){

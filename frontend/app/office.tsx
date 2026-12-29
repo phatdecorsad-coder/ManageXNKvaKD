@@ -33,8 +33,8 @@ const officeModules = [
 ];
 export const officeHref=(section:string)=>'?office='+encodeURIComponent(section);
 export const officeModuleLabel=(section:string)=>officeModules.find(module=>module.id===section)?.label??'Quản lý văn phòng';
-export default function Office({token,role,section,onNavigate}:{token:string;role:string;section:string;onNavigate:(section:string)=>void}){
- const admin=role==='ADMIN', [departments,D]=useState<Dept[]>([]),[selected,S]=useState(''),[members,M]=useState<Member[]>([]),[users,U]=useState<User[]>([]),[search,Q]=useState(''),[rev,R]=useState(0),[error,E]=useState(''),[notice,N]=useState(''),[loading,L]=useState(true),[memberLoading,ML]=useState(false),[busy,B]=useState(false),[deptForm,F]=useState({code:'',name:'',active:true}),[memberForm,G]=useState(empty),[modal,H]=useState<'department'|'member'|null>(null);
+export default function Office({token,roles,section,onNavigate}:{token:string;roles:readonly string[];section:string;onNavigate:(section:string)=>void}){
+ const admin=roles.includes('ADMIN'), [departments,D]=useState<Dept[]>([]),[selected,S]=useState(''),[members,M]=useState<Member[]>([]),[users,U]=useState<User[]>([]),[search,Q]=useState(''),[rev,R]=useState(0),[error,E]=useState(''),[notice,N]=useState(''),[loading,L]=useState(true),[memberLoading,ML]=useState(false),[busy,B]=useState(false),[deptForm,F]=useState({code:'',name:'',active:true}),[memberForm,G]=useState(empty),[modal,H]=useState<'department'|'member'|null>(null);
  const [profileMember,setProfileMember]=useState<string|null>(null);
  const [profileDepartment,setProfileDepartment]=useState(''),[memberDepartment,setMemberDepartment]=useState('');
  useEffect(()=>{setProfileMember(null);setProfileDepartment('');H(null);E('');N('');Q('')},[section]);
@@ -94,8 +94,8 @@ export default function Office({token,role,section,onNavigate}:{token:string;rol
    <option value="">Tất cả phòng ban</option>{departments.filter(d=>d.active).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
   </select></label>:undefined}/>}
  {(section==='attendance'||section==='payroll')&&permitted(section)&&<OfficePersonSummary key={'person-'+section} token={token}
-  kind={section} canSelect={admin||role==='ACCOUNTANT'}/>}
- {((section==='attendance'&&permitted('attendance'))||(section==='payroll'&&permitted('payroll')))&&(admin||role==='ACCOUNTANT')&&<OfficeCompanyExports key={section} token={token} attendance={section==='attendance'} payroll={section==='payroll'}/>}
+  kind={section} canSelect={admin||roles.includes('ACCOUNTANT')}/>}
+ {((section==='attendance'&&permitted('attendance'))||(section==='payroll'&&permitted('payroll')))&&(admin||roles.includes('ACCOUNTANT'))&&<OfficeCompanyExports key={section} token={token} attendance={section==='attendance'} payroll={section==='payroll'}/>}
  {section==='attendance'&&current?.active&&permitted('attendance')&&<OfficeAttendance key={'attendance-'+selected} token={token} departmentId={selected} departmentName={current.name} members={members} admin={admin} onViewProfile={canViewProfiles?setProfileMember:undefined} onClose={()=>onNavigate('')}/>}
  {section==='bank'&&current?.active&&!memberLoading&&permitted('payroll')&&<OfficeBank key={'bank-'+selected} token={token} departmentId={selected} members={members} admin={admin}/>}
  {section==='payroll'&&current?.active&&permitted('payroll')&&<OfficePayroll key={'payroll-'+selected} token={token} departmentId={selected} departmentName={current.name} admin={admin}/>}

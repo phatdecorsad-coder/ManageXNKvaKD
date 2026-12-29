@@ -24,7 +24,7 @@ const dateFormat=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
 const fmt=(v:string|null|undefined,digits=2)=>v==null?'Chưa nhập':Number(v).toLocaleString('vi-VN',{maximumFractionDigits:digits});
 const message=(error:unknown)=>error instanceof Error?error.message:'Không thể xử lý yêu cầu.';
 
-export default function Costing({token,role,mode}:{token:string;role:string;mode:string}){
+export default function Costing({token,roles,mode}:{token:string;roles:readonly string[];mode:string}){
  const [direction,setDirection]=useState('IMPORT'),[orders,setOrders]=useState<Order[]>([]);
  const [page,setPage]=useState(1),[id,setId]=useState(''),[revision,setRevision]=useState(0);
  const [costs,setCosts]=useState<Cost[]>([]),[fees,setFees]=useState<Fee[]>([]);
@@ -37,8 +37,8 @@ export default function Costing({token,role,mode}:{token:string;role:string;mode
  const domestic=direction==='DOMESTIC'||direction==='DOMESTIC_PURCHASE';
  const logistics=mode==='Logistics',taxMode=mode==='Thuế NK';
  const order=orders.find(o=>o.id===id);
- const write=['ADMIN','ACCOUNTANT'].includes(role);
- const canDelete=role==='ADMIN';
+ const write=['ADMIN','ACCOUNTANT'].some(r=>roles.includes(r));
+ const canDelete=roles.includes('ADMIN');
  const canEdit=write&&(order?.status==='DRAFT'||order?.status==='TRANSIT');
 
  useEffect(()=>{
