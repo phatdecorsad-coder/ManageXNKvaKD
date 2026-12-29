@@ -1,0 +1,57 @@
+const {test,expect}=require('@playwright/test');
+
+test('sales can override a domestic price without changing the catalog or other lines',async({page,request})=>{
+ const api='http://127.0.0.1:3001/api/';
+ const password='Browser-CI-password-123',email='price-sales@example.invalid';
+ const login=await request.post(api+'auth/login',{data:{email:'browser-ci@example.invalid',password}});
+ const {token}=await login.json();
+ async function create(path,data){
+  const response=await request.post(api+path,{data,headers:{Authorization:'Bearer '+token}});
+  expect(response.ok()).toBeTruthy();
+  return response.json();
+ }
+ await create('users',{email,password,role:'SALES'});
+ const partner=await create('partners',{code:'PRICE-CUSTOMER',name:'Khách kiểm thử giá',customer:true,supplier:false});
+ const a=await create('products',{sku:'PRICE-A',name:'Bộ điều khiển',purchasePrice:80000,salePrice:120000});
+ const b=await create('products',{sku:'PRICE-B',name:'Công tắc',purchasePrice:50000,salePrice:75000});
+ const c=await create('products',{sku:'PRICE-C',name:'Chưa có giá',purchasePrice:60000});
+ await page.goto('http://127.0.0.1:3000/');
+ await page.getByLabel('Email',{exact:true}).fill(email);
+ await page.getByLabel('Mật khẩu',{exact:true}).fill(password);
+ await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+ const nav=page.getByRole('complementary',{name:'Điều hướng chính'});
+ await nav.getByRole('button',{name:'Bán hàng nội địa',exact:true}).click();
+ await page.getByRole('button',{name:'+ Lập đơn hàng',exact:true}).click();
+ const form=page.getByRole('dialog',{name:'Lập đơn hàng mới'});
+ await form.getByLabel('Mã đơn',{exact:true}).fill('PRICE-DOMESTIC');
+ await form.getByLabel('Đối tác',{exact:true}).selectOption(partner.id);
+ await form.getByLabel('Tìm sản phẩm').fill('PRICE-');
+ const item=i=>form.getByLabel('Hàng hóa dòng '+i,{exact:true});
+ const price=i=>form.getByLabel('Đơn giá (VND)',{exact:true}).nth(i-1);
+ await item(1).selectOption(a.id);
+ await expect(price(1)).toHaveValue('120000');
+ await price(1).fill('110000');
+ await form.getByLabel('Số lượng',{exact:true}).fill('2');
+ await form.getByRole('button',{name:'+ Thêm dòng',exact:true}).click();
+ await item(2).selectOption(b.id);
+ await expect(price(2)).toHaveValue('75000');
+ await item(2).selectOption(c.id);
+ await expect(price(2)).toHaveValue('');
+ await expect(form.getByText(/Chưa có giá bán trong Hàng hóa/)).toBeVisible();
+ await expect(price(2)).toHaveJSProperty('required',true);
+ await price(2).fill('72000');
+ await expect(price(1)).toHaveValue('110000');
+ await expect(form.getByText('Tổng tiền hàng dự kiến: 292.000 đ',{exact:true})).toBeVisible();
+ await form.getByRole('button',{name:'Lưu đơn nháp',exact:true}).click();
+ const row=page.getByRole('row').filter({hasText:'PRICE-DOMESTIC'});
+ await row.getByText('Thao tác',{exact:false}).click();
+ await row.getByRole('button',{name:'Sửa đơn nháp',exact:true}).click();
+ const edit=page.getByRole('dialog',{name:'Chỉnh sửa đơn nháp'});
+ const saved=edit.getByLabel('Đơn giá (VND)',{exact:true});
+ await expect(saved).toHaveCount(2);
+ const values=await saved.evaluateAll(inputs=>inputs.map(input=>input.value).sort());
+ expect(values).toEqual(['110000','72000']);
+ const first=edit.getByRole('group').filter({has:edit.locator('select option:checked[value="'+a.id+'"]')});
+ await first.getByRole('button',{name:'Lấy lại giá bán',exact:true}).click();
+ await expect(first.getByLabel('Đơn giá (VND)',{exact:true})).toHaveValue('120000');
+});

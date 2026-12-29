@@ -138,7 +138,10 @@
 .shell .catalog-dialog-body form textarea {min-height:74px}
 .shell .catalog-dialog-body form>button[type=submit],.shell .catalog-dialog-body form>button:not([type]) {justify-self:start}
 .shell .catalog-dialog-body .dialog-order-line {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px 12px}
-.shell .dialog-order-line>select,.shell .dialog-order-line>p {grid-column:1/-1}
+.shell .dialog-order-line>select,.shell .dialog-order-line>p,.shell .dialog-order-line>.order-line-price {grid-column:1/-1}
+.shell .order-line-price {display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.shell .order-line-price small {color:var(--muted);font-size:.85rem;line-height:1.5}
+.shell .order-line-price button {padding:7px 12px;max-width:100%}
 @media(max-width:760px){
  .shell dialog.catalog-dialog,.shell dialog.catalog-dialog.wide-dialog {width:calc(100% - 18px);max-height:92dvh}
  .shell .catalog-dialog-heading,.shell .catalog-dialog-body {padding:12px 14px}

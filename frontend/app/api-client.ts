@@ -1,4 +1,5 @@
 import {notifyAction} from './action-feedback';
+import type {Direction} from './trade-direction';
 
 const base = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/$/,'');
 const silentActions=new Set(['office/attendance/check','office/notifications/read']);
@@ -35,5 +36,5 @@ export async function request<T>(path:string,token?:string,body?:unknown,method?
  }
 }
 export const login=(email:string,password:string)=>request<{token:string;role:string;roles?:string[];mustChangePassword?:boolean}>('auth/login',undefined,{email,password});
-export const products=(token:string,search='',page=1,includeImages=true,orderDirection?:'IMPORT'|'EXPORT'|'DOMESTIC_PURCHASE',includeStock=false)=>request<{items:{id:string;sku:string;name:string;category:string|null;unit:string|null;imageUrl?:string|null;orderPriceVnd?:string|null;stockQuantity?:string}[];total:number;page:number;size:number}>('products?search='+encodeURIComponent(search)+'&page='+page+'&images='+(includeImages?'1':'0')+(orderDirection?'&orderDirection='+orderDirection:'')+(includeStock?'&stock=1':''),token);
+export const products=(token:string,search='',page=1,includeImages=true,orderDirection?:Direction,includeStock=false)=>request<{items:{id:string;sku:string;name:string;category:string|null;unit:string|null;imageUrl?:string|null;orderPriceVnd?:string|null;stockQuantity?:string}[];total:number;page:number;size:number}>('products?search='+encodeURIComponent(search)+'&page='+page+'&images='+(includeImages?'1':'0')+(orderDirection?'&orderDirection='+orderDirection:'')+(includeStock?'&stock=1':''),token);
 export const monthly=(token:string,month:string)=>request<Record<string,unknown>>('reports/monthly?month='+encodeURIComponent(month),token);

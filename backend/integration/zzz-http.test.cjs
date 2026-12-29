@@ -91,6 +91,34 @@ test('HTTP security smoke test on isolated CI database',async()=>{
  assert.equal((await call(refresh,'GET',undefined,employeeToken)).status,403);
  assert.deepEqual(await (await call(refresh,'GET',undefined,tradeToken)).json(),{orderPriceVnd:'100000'});
 
+ // A sales account can use sale prices only. Granting a second role adds its own order scope.
+ const pricePath=direction=>'/products/'+priced.id+'/order-price?direction='+direction;
+ const getPrice=async (path,auth)=>{
+  const result=await call(path,'GET',undefined,auth);
+  assert.equal(result.status,200);
+  return result.json();
+ };
+ for(const [direction,expected] of [['DOMESTIC','150000'],['DOMESTIC_PURCHASE','100000'],['IMPORT','100000'],['EXPORT','150000']]){
+  const principal=direction==='DOMESTIC'?employeeToken:tradeToken;
+  for(const auth of [principal,adminToken]){
+   const product=(await getPrice(catalogPath+direction,auth)).items[0];
+   assert.equal(product.orderPriceVnd,expected);
+   assert.deepEqual(await getPrice(pricePath(direction),auth),{orderPriceVnd:expected});
+   if(auth===employeeToken){assert.equal(product.purchasePrice,undefined);assert.equal(product.margin,undefined);}
+  }
+  for(const path of [pricePath(direction),catalogPath+direction]){
+   assert.equal((await call(path,'GET',undefined,direction==='DOMESTIC'?tradeToken:employeeToken)).status,403);
+  }
+ }
+ for(const path of [pricePath('OTHER'),catalogPath+'OTHER'])assert.equal((await call(path,'GET',undefined,adminToken)).status,400);
+ const buyer=await db.partner.create({data:{code:'CI-PRICE-BUYER',name:'Price test',customer:true,supplier:false}});
+ const draft=await call('/orders','POST',{code:'CI-PRICE-OVERRIDE',direction:'DOMESTIC',partnerId:buyer.id,currency:'VND',exchangeRate:'1',
+  lines:[{productId:priced.id,quantity:'2',unitPrice:'125000'}]},employeeToken);
+ assert.equal(draft.status,201);
+ const saved=await draft.json();
+ assert.equal(saved.lines[0].unitPrice,'125000');
+ assert.equal(saved.totals.merchandiseTotal,'250000');
+ assert.deepEqual(await getPrice(pricePath('DOMESTIC'),employeeToken),{orderPriceVnd:'150000'});
  const watermark='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=';
  assert.equal((await call('/settings/sidebar-watermark')).status,401);
  assert.deepEqual(await (await call('/settings/sidebar-watermark','GET',undefined,employeeToken)).json(),{image:''});
