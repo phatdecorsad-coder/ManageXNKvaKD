@@ -326,19 +326,27 @@ test('order entry pulls the correct catalog price and recomputes exchange rates'
  await page.getByLabel('Giá bán (VND, chưa VAT)').fill('2.500');
  await page.getByRole('button',{name:'Lưu hàng hóa'}).click();
  await expect(page.getByRole('cell',{name:'CI-LINK-GIA',exact:true})).toBeVisible();
- for(const [menu,price,label] of [['Nhập khẩu',1000,'Giá nhập'],['Xuất khẩu',2500,'Giá bán']]){
+ for(const [menu,price,label] of [['Nhập khẩu',1000,'Giá nhập'],['Xuất khẩu',2500,'Giá bán'],['Nhập nội địa',1000,'Giá nhập'],['Bán hàng nội địa',2500,'Giá bán']]){
   await nav.getByRole('button',{name:menu,exact:true}).click();
   await page.getByRole('button',{name:'+ Lập đơn hàng',exact:true}).click();
   await page.getByRole('combobox',{name:'Hàng hóa dòng 1'}).selectOption({label:'CI-LINK-GIA · Hàng kiểm thử giá'});
-  const unit=page.getByLabel('Đơn giá ngoại tệ',{exact:true});
+  const unit=page.getByRole('spinbutton',{name:/^Đơn giá/});
+  await expect(unit).toHaveAccessibleName('Đơn giá (VND)');
   await expect.poll(async()=>Number(await unit.inputValue())).toBe(price);
   await expect(page.getByText(new RegExp(label+' từ Hàng hóa'))).toBeVisible();
-  await page.getByLabel('Ngoại tệ',{exact:true}).selectOption('USD');
-  await page.getByLabel('Tỷ giá',{exact:true}).fill('25000');
-  await expect.poll(async()=>Number(await unit.inputValue())).toBe(price/25000);
+  const local=menu.includes('nội địa');
+  if(local)await expect(page.getByLabel('Ngoại tệ',{exact:true})).toBeDisabled();
+  else{
+   await page.getByLabel('Ngoại tệ',{exact:true}).selectOption('USD');
+   await expect(unit).toHaveAccessibleName('Đơn giá (USD)');
+   await page.getByLabel('Tỷ giá',{exact:true}).fill('25000');
+   await expect.poll(async()=>Number(await unit.inputValue())).toBe(price/25000);
+  }
   await unit.fill('3');
+  if(!local)await page.getByLabel('Tỷ giá',{exact:true}).fill('20000');
+  await expect(unit).toHaveValue('3');
   await page.getByRole('button',{name:'Lấy lại '+label.toLowerCase()}).click();
-  await expect.poll(async()=>Number(await unit.inputValue())).toBe(price/25000);
+  await expect.poll(async()=>Number(await unit.inputValue())).toBe(local?price:price/20000);
   await page.getByRole('dialog',{name:'Lập đơn hàng mới'}).getByRole('button',{name:'Đóng',exact:true}).click();
  }
 });

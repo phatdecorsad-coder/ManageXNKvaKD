@@ -9,9 +9,9 @@ import CatalogDialog from './catalog-dialog';
 import ProductFields,{productInput} from './product-fields';
 import {isPurchase,type Direction} from './trade-direction';
 type Partner={id:string;code:string;name:string};
-type Line={productId:string;quantity:string;unitPrice:string;discountVnd:string;catalogVnd?:string};
+type Line={productId:string;quantity:string;unitPrice:string;discountVnd:string;catalogVnd?:string|null};
 type Order=OrderFinancials & {id:string;code:string;currency:string;exchangeRate:string;incoterm?:string|null;dueAt?:string|null;recognizedAt?:string|null;status:string;archived?:boolean;partner:Partner;lines:Line[]};
-const blank=():Line=>({productId:'',quantity:'1',unitPrice:'0',discountVnd:'0'});
+const blank=():Line=>({productId:'',quantity:'1',unitPrice:'',discountVnd:'0'});
 const orderStates=[['','Tất cả đơn'],['DRAFT','Nháp'],['TRANSIT','Đang vận chuyển'],['COMPLETED','Hoàn tất'],['CANCELLED','Đã hủy']] as const;
 const recognizedDay=new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Ho_Chi_Minh'});
 export default function Orders({token,roles,direction,onStock}:{token:string;roles:readonly string[];direction:Direction;onStock?:(id:string)=>void}){
@@ -35,8 +35,8 @@ export default function Orders({token,roles,direction,onStock}:{token:string;rol
     'purchase-products',token,productInput(newProduct),'POST',true);
    setItems(previous=>[{...item,orderPriceVnd:item.purchasePrice},...previous]);
    setSelected(previous=>({...previous,[item.id]:item.sku+' · '+item.name}));
-   const catalogVnd=item.purchasePrice??undefined;
-   const entry={...blank(),productId:item.id,catalogVnd,unitPrice:catalogVnd===undefined?'':converted(catalogVnd,rate)};
+   const catalogVnd=item.purchasePrice;
+   const entry={...blank(),productId:item.id,catalogVnd,unitPrice:catalogVnd==null?'':converted(catalogVnd,rate)};
    setLines(previous=>{
     const empty=previous.findIndex(line=>!line.productId);
     return empty<0?[...previous,entry]:previous.map((line,i)=>i===empty?entry:line);
@@ -84,35 +84,42 @@ export default function Orders({token,roles,direction,onStock}:{token:string;rol
  }
  useEffect(()=>{let live=true;request<Order[]>('orders?direction='+direction+'&page='+page+(archived?'&includeArchived=only':''),token).then(v=>{if(live)setRows(v)}).catch(e=>{if(live)setError(e.message)});return()=>{live=false}},[token,direction,page,revision,archived]);
  useEffect(()=>{if(!open)return;let live=true;request<Partner[]>('partners/'+(inbound?'supplier':'customer'),token).then(v=>{if(live)setPartners(v)}).catch(e=>{if(live)setError(e.message)});return()=>{live=false}},[token,direction,open]);
- useEffect(()=>{if(!open)return;let live=true;products(token,search,1,false,direction==='DOMESTIC'?undefined:direction).then(v=>{if(live)setItems(v.items)}).catch(e=>{if(live)setError(e.message)});return()=>{live=false}},[token,search,open,direction]);
+ useEffect(()=>{if(!open)return;let live=true;products(token,search,1,false,direction).then(v=>{if(live)setItems(v.items)}).catch(e=>{if(live)setError(e.message)});return()=>{live=false}},[token,search,open,direction]);
  function startCreate(){setFinancialOrder(null);setEditingId('');setCode('');setPartnerId('');setCurrency('VND');setRate('1');setIncoterm('');setDue('');setLines([blank()]);setSelected({});setSearch('');setOpen(true)}
  function startEdit(o:Order){setFinancialOrder(null);setEditingId(o.id);setCode(o.code);setPartnerId(o.partner.id);setCurrency(o.currency);setRate(o.exchangeRate);setIncoterm(o.incoterm??'');setDue(o.dueAt?o.dueAt.slice(0,10):'');setLines(o.lines.map(l=>({productId:l.productId,quantity:String(l.quantity),unitPrice:String(l.unitPrice),discountVnd:String(l.discountVnd)})));setSelected(Object.fromEntries(o.lines.map(l=>[l.productId,l.productId])));setSearch('');setOpen(true);window.scrollTo({top:0,behavior:'smooth'})}
  const rateRef=useRef(rate);
  rateRef.current=rate;
  const priceLabel=inbound?'Giá nhập':'Giá bán';
- const converted=(value:string,exchangeRate:string)=>Number(exchangeRate)>0&&Number.isFinite(Number(exchangeRate))?(Number(value)/Number(exchangeRate)).toFixed(4):'';
+ const converted=(value:string,exchangeRate:string)=>{
+  const factor=Number(exchangeRate);
+  if(!Number.isFinite(factor)||factor<=0)return '';
+  return factor===1?value:(Number(value)/factor).toFixed(4);
+ };
  function change(i:number,k:keyof Line,v:string){
   setLines(old=>old.map((line,j)=>{
    if(i!==j)return line;
-   if(k==='productId'&&direction!=='DOMESTIC'){
-    const catalogVnd=items.find(p=>p.id===v)?.orderPriceVnd??undefined;
-    return {...line,productId:v,catalogVnd,unitPrice:catalogVnd===undefined?'':converted(catalogVnd,rate)};
+   if(k==='productId'){
+    const catalogVnd=items.find(p=>p.id===v)?.orderPriceVnd??null;
+    return {...line,productId:v,catalogVnd,unitPrice:catalogVnd==null?'':converted(catalogVnd,rate)};
    }
    return {...line,[k]:v,...(k==='unitPrice'?{catalogVnd:undefined}:{})};
   }));
  }
- async function reloadCatalogPrice(index:number,productId:string){
-  if(direction==='DOMESTIC')return;
-  setError('');
+ async function reloadCatalogPrice(target:Line){
+  const productId=target.productId;
+  if(busy||!productId)return;
+  setBusy(true);setError('');
   try{
    const {orderPriceVnd}=await request<{orderPriceVnd:string|null}>('products/'+encodeURIComponent(productId)+'/order-price?direction='+direction,token,undefined,'GET',true);
    if(orderPriceVnd===null){setError('Hàng hóa chưa có '+priceLabel.toLowerCase()+' trong danh mục.');return}
-   setLines(old=>old.map((line,i)=>i===index&&line.productId===productId?{...line,catalogVnd:orderPriceVnd,unitPrice:converted(orderPriceVnd,rateRef.current)}:line));
+   // Ignore a late response if the user edited, replaced or removed this line.
+   setLines(old=>old.map(line=>line===target?{...line,catalogVnd:orderPriceVnd,unitPrice:converted(orderPriceVnd,rateRef.current)}:line));
   }catch(e){setError(e instanceof Error?e.message:'Không thể lấy đơn giá.')}
+  finally{setBusy(false)}
  }
  function updateRate(value:string){
   setRate(value);
-  setLines(old=>old.map(line=>line.catalogVnd===undefined?line:{...line,unitPrice:converted(line.catalogVnd,value)}));
+  setLines(old=>old.map(line=>line.catalogVnd==null?line:{...line,unitPrice:converted(line.catalogVnd,value)}));
  }
  async function save(e:FormEvent){e.preventDefault();setBusy(true);setError('');try{await request(editingId?'orders/'+editingId:'orders',token,{code,partnerId,direction,currency,exchangeRate:rate,incoterm:incoterm||null,dueAt:due?due+'T00:00:00+07:00':null,lines:lines.map(({catalogVnd,...line})=>line)},editingId?'PUT':'POST');setOpen(false);setEditingId('');setCode('');setLines([blank()]);setPage(1);setRevision(v=>v+1)}catch(e){setError(e instanceof Error?e.message:'Không thể lưu')}finally{setBusy(false)}}
  function print(o:Order){try{printOrder(o,direction==='IMPORT'?'ĐƠN NHẬP KHẨU':direction==='DOMESTIC_PURCHASE'?'ĐƠN NHẬP NỘI ĐỊA':direction==='EXPORT'?'PHIẾU XUẤT KHẨU':'ĐƠN BÁN HÀNG')}catch(e){setError(e instanceof Error?e.message:'Lỗi in')}}
@@ -155,11 +162,11 @@ export default function Orders({token,roles,direction,onStock}:{token:string;rol
  </div>
 {open&&<CatalogDialog title={editingId?'Chỉnh sửa đơn nháp':'Lập đơn hàng mới'} busy={busy} wide onClose={()=>{setOpen(false);setEditingId('');setError('')}}>
  <form onSubmit={save}>{error&&<p role="alert">{error}</p>}<label>Mã đơn<input required value={code} onChange={e=>setCode(e.target.value)}/></label><label>Đối tác<select required value={partnerId} onChange={e=>setPartnerId(e.target.value)}><option value="">Chọn đối tác</option>{partners.map(p=><option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></label><label>Ngoại tệ<select aria-label="Ngoại tệ" value={currency} disabled={local} onChange={e=>{setCurrency(e.target.value);if(e.target.value==='VND')updateRate('1')}}>{['VND','USD','CNY','EUR','JPY','KRW'].map(c=><option key={c}>{c}</option>)}</select></label><label>Tỷ giá<input required type="number" min="0.000001" step="0.000001" disabled={currency==='VND'} value={rate} onChange={e=>updateRate(e.target.value)}/></label>{!local&&<label>Incoterms<select value={incoterm} onChange={e=>setIncoterm(e.target.value)}><option value="">Chưa chọn</option>{['EXW','FCA','CPT','CIP','DAP','DPU','DDP','FAS','FOB','CFR','CIF'].map(c=><option key={c}>{c}</option>)}</select></label>}<label>Hạn thanh toán<input type="date" value={due} onChange={e=>setDue(e.target.value)}/></label><label>Tìm sản phẩm<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="SKU hoặc tên hàng"/></label>{inbound&&canWrite&&
- <button type="button" disabled={busy||lines.length>=500&&lines.every(line=>line.productId)} onClick={()=>{setProductError('');setNewProduct({sku:'',name:''})}}>+ Tạo hàng hóa trong danh mục</button>}{lines.map((l,i)=><fieldset key={i} className="dialog-order-line"><legend>Dòng {i+1}</legend><select required aria-label={'Hàng hóa dòng '+(i+1)} value={l.productId} onChange={e=>{const id=e.target.value;const p=items.find(x=>x.id===id);if(p)setSelected(v=>({...v,[id]:p.sku+' · '+p.name}));change(i,'productId',id)}}><option value="">Chọn hàng hóa</option>{l.productId&&!items.some(p=>p.id===l.productId)&&<option value={l.productId}>{selected[l.productId]}</option>}{items.map(p=><option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select>{([['quantity','Số lượng'],['unitPrice','Đơn giá ngoại tệ'],['discountVnd','Giảm giá VNĐ']] as const).map(([k,label])=><label key={k}>{label}<input required type="number" min={k==='quantity'?'0.0001':'0'} step={k==='discountVnd'?'0.01':'0.0001'} value={l[k]} onChange={e=>change(i,k,e.target.value)}/></label>)}{direction!=='DOMESTIC'&&l.productId&&<>
- {l.catalogVnd!==undefined?<small>{priceLabel} từ Hàng hóa: {formatOrderMoney(l.catalogVnd)}</small>:
-  <small>{l.unitPrice?'Đơn giá nhập tay hoặc đã lưu.':'Chưa có '+priceLabel.toLowerCase()+' trong danh mục. Hãy cập nhật Hàng hóa hoặc nhập đơn giá.'}</small>}
- <button type="button" disabled={busy} onClick={()=>void reloadCatalogPrice(i,l.productId)}>Lấy lại {priceLabel.toLowerCase()}</button>
- </>}<p>Thành tiền dự kiến: {money(amount(l,rate))}</p><button type="button" disabled={lines.length===1} onClick={()=>setLines(v=>v.filter((_,j)=>j!==i))}>Bỏ dòng</button></fieldset>)}<button type="button" disabled={lines.length>=500} onClick={()=>setLines(v=>[...v,blank()])}>+ Thêm dòng</button><p>Tổng tiền hàng dự kiến: {money(lines.reduce((s,l)=>s+amount(l,rate),0))}</p><button disabled={busy}>{editingId?'Lưu thay đổi':'Lưu đơn nháp'}</button> <button type="button" disabled={busy} onClick={()=>{setOpen(false);setEditingId('')}}>Hủy</button></form></CatalogDialog>}
+ <button type="button" disabled={busy||lines.length>=500&&lines.every(line=>line.productId)} onClick={()=>{setProductError('');setNewProduct({sku:'',name:''})}}>+ Tạo hàng hóa trong danh mục</button>}{lines.map((l,i)=><fieldset key={i} className="dialog-order-line"><legend>Dòng {i+1}</legend><select required aria-label={'Hàng hóa dòng '+(i+1)} value={l.productId} onChange={e=>{const id=e.target.value;const p=items.find(x=>x.id===id);if(p)setSelected(v=>({...v,[id]:p.sku+' · '+p.name}));change(i,'productId',id)}}><option value="">Chọn hàng hóa</option>{l.productId&&!items.some(p=>p.id===l.productId)&&<option value={l.productId}>{selected[l.productId]}</option>}{items.map(p=><option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select>{([['quantity','Số lượng'],['unitPrice','Đơn giá ('+currency+')'],['discountVnd','Giảm giá VNĐ']] as const).map(([k,label])=><label key={k}>{label}<input required type="number" min={k==='quantity'?'0.0001':'0'} step={k==='discountVnd'?'0.01':'0.0001'} value={l[k]} onChange={e=>change(i,k,e.target.value)}/></label>)}{l.productId&&<div className="order-line-price">
+ {l.catalogVnd!=null?<small>{priceLabel} từ Hàng hóa: {formatOrderMoney(l.catalogVnd)}</small>:
+  <small>{l.unitPrice?'Đơn giá riêng của dòng này. Giá trong Hàng hóa không đổi.':l.catalogVnd===null?'Chưa có '+priceLabel.toLowerCase()+' trong Hàng hóa. Vui lòng nhập đơn giá.':'Nhập đơn giá hoặc lấy lại '+priceLabel.toLowerCase()+' từ Hàng hóa.'}</small>}
+ <button type="button" disabled={busy} onClick={()=>void reloadCatalogPrice(l)}>Lấy lại {priceLabel.toLowerCase()}</button>
+ </div>}<p>Thành tiền dự kiến: {l.unitPrice&&rate?money(amount(l,rate)):'—'}</p><button type="button" disabled={lines.length===1} onClick={()=>setLines(v=>v.filter((_,j)=>j!==i))}>Bỏ dòng</button></fieldset>)}<button type="button" disabled={lines.length>=500} onClick={()=>setLines(v=>[...v,blank()])}>+ Thêm dòng</button><p>Tổng tiền hàng dự kiến: {rate&&lines.every(l=>l.unitPrice)?money(lines.reduce((s,l)=>s+amount(l,rate),0)):'—'}</p><button disabled={busy}>{editingId?'Lưu thay đổi':'Lưu đơn nháp'}</button> <button type="button" disabled={busy} onClick={()=>{setOpen(false);setEditingId('')}}>Hủy</button></form></CatalogDialog>}
  <div className="module-filters">
   <div className="module-tabs" role="group" aria-label="Trạng thái đơn">
    {orderStates.map(([key,label])=><button key={key} type="button" aria-pressed={status===key} onClick={()=>setStatus(key)}>{label}</button>)}
