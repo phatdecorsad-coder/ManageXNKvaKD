@@ -53,7 +53,11 @@ test('sales can override a domestic price without changing the catalog or other 
  await expect(saved).toHaveCount(2);
  const values=await saved.evaluateAll(inputs=>inputs.map(input=>input.value).sort());
  expect(values).toEqual(['110000','72000']);
- const first=edit.locator('fieldset.dialog-order-line').filter({has:edit.locator('select option:checked[value="'+a.id+'"]')});
- await first.getByRole('button',{name:'Lấy lại giá bán',exact:true}).click();
- await expect(first.getByRole('spinbutton',{name:/^Đơn giá/})).toHaveValue('120000');
+ const selected=await edit.getByRole('combobox',{name:/^Hàng hóa dòng/}).evaluateAll(inputs=>inputs.map(input=>input.value));
+ const index=selected.indexOf(a.id);
+ expect(index).toBeGreaterThanOrEqual(0);
+ await expect(saved.nth(index)).toHaveValue('110000');
+ await edit.getByRole('button',{name:'Lấy lại giá bán',exact:true}).nth(index).click();
+ await expect(saved.nth(index)).toHaveValue('120000');
+ await expect(saved.nth(1-index)).toHaveValue('72000');
 });
