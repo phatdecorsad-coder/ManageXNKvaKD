@@ -138,3 +138,46 @@ test('weekly schedule opens on its own URL and exports the selected work locatio
  await page.getByRole('link',{name:/Quản lý văn phòng/}).click();
  await expect(page.getByRole('navigation',{name:'Chức năng văn phòng'})).toBeVisible();
 });
+
+test('an employee can register under a company quota without a pre-existing location',async({page,request})=>{
+ const api='http://127.0.0.1:3001/api/';
+ const password='Browser-CI-password-123';
+ const login=await request.post(api+'auth/login',{data:{email:'browser-ci@example.invalid',password}});
+ expect(login.ok()).toBeTruthy();
+ const {token}=await login.json();
+ async function post(path,data){
+  const res=await request.post(api+path,{data,headers:{Authorization:'Bearer '+token}});
+  expect(res.ok(),await res.text()).toBeTruthy();
+  return res.json();
+ }
+ const suffix=Date.now().toString(36);
+ const email='staff-schedule-'+suffix+'@example.invalid';
+ const dept=await post('office/departments',{code:'STAFF-'+suffix,name:'Phòng lịch thử',active:true});
+ const staff=await post('users',{email,password,role:'SALES'});
+ const member=await post('office/members',{departmentId:dept.id,userId:staff.id,employeeCode:'002',employeeName:'Nhân viên lịch thử',approved:true,manager:false,hourlyRate:'32000'});
+ const day=new Date(Date.now()+10*86400000+25200000).toISOString().slice(0,10);
+ const limits=await post('office/quotas/company',{period:'week',day,capacity:3});
+ expect(limits.excludedDepartments).not.toContain(dept.name);
+ await page.clock.setFixedTime(new Date(day+'T09:00:00+07:00'));
+ await page.goto('http://127.0.0.1:3000/?office=schedule');
+ await page.getByLabel('Email').fill(email);
+ await page.getByLabel('Mật khẩu',{exact:true}).fill(password);
+ await page.getByRole('button',{name:'Đăng nhập',exact:true}).click();
+ await expect(page.getByRole('combobox',{name:'Phòng ban',exact:true})).toHaveValue(dept.id);
+ await page.getByLabel('Ngày xem').fill(day);
+ await page.getByRole('button',{name:'Đăng ký',exact:true}).nth((new Date(day).getUTCDay()+6)%7).click();
+ const form=page.getByRole('dialog',{name:'Đăng ký lịch làm việc'});
+ await expect(form.getByRole('combobox')).toHaveCount(0);
+ await expect(form.getByText(/Giờ bắt đầu đã qua/)).toBeVisible();
+ const submit=form.getByRole('button',{name:'Đăng ký 1 ngày'});
+ await expect(submit).toBeDisabled();
+ await form.getByLabel('Giờ bắt đầu (VN)').fill('10:00');
+ await expect(submit).toBeEnabled();
+ const saved=page.waitForResponse(r=>r.url().endsWith('/office/shifts')&&r.request().method()==='POST');
+ await submit.click();
+ const response=await saved;
+ expect(response.ok()).toBeTruthy();
+ expect(await response.json()).toMatchObject({membershipId:member.id});
+ await expect(form).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/Nhân viên lịch thử · 002/})).toBeVisible();
+});

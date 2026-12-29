@@ -17,8 +17,11 @@ Ca đã liên kết chấm công hoặc kỳ lương đã khóa vẫn được b
 
 ## Thao tác
 
+**Thiết lập hạn mức toàn công ty:** Admin chọn tuần hoặc tháng và số chỗ mỗi ngày. Khi lưu hạn mức lớn hơn 0, phòng ban đang hoạt động chưa từng có địa điểm sẽ được cấp một lịch chung của phòng. Lịch này không gắn tọa độ GPS. Địa điểm cũ, trạng thái khóa và quyền nhân viên không thay đổi. Nếu phòng ban chỉ có địa điểm đã ngừng hoạt động, hệ thống sẽ thông báo phòng ban đó chưa được áp dụng. Với kỳ đã lưu trước bản cập nhật, Admin cần áp dụng lại hạn mức cho đúng kỳ để mở lịch cho phòng ban chưa có địa điểm.
+
+
 1. Chọn phòng ban và ngày trong tuần hoặc tháng cần xem. Nếu chỉ có một địa điểm đang hoạt động, hệ thống tự chọn. Nếu có nhiều địa điểm, chọn địa điểm ở đầu trang. Trang lịch không còn biểu mẫu thêm hoặc sửa địa điểm. Bấm **Đăng ký** để mở form. Có thể tích nhiều ngày cùng giờ làm và nghỉ.
-2. Quản lý chọn nhân viên đã duyệt. Kiểm tra giờ dự kiến, chọn qua ngày khi cần và xác nhận. Nếu có ngày thất bại, form giữ lại những ngày đó để sửa.
+2. Quản lý chọn nhân viên đã duyệt. Kiểm tra giờ dự kiến, chọn qua ngày khi cần và xác nhận. Khi đăng ký ca mới, chọn giờ bắt đầu sau thời điểm hiện tại theo giờ Việt Nam. Nếu có ngày thất bại, form giữ lại những ngày đó để sửa.
 3. Mở **Quản trị lịch** để đặt quota cho ngày hiện tại hoặc các ngày đã tích, chốt tuần, mở lại hoặc xem lịch sử chốt.
 4. Chọn **Tổng hợp tuần** để xem ca theo nhân viên. **Xuất Excel lịch đăng ký** hỗ trợ tuần hoặc khoảng 1–31 ngày tại địa điểm đã chọn. File gồm Tổng hợp, Chi tiết và Số lượng. Xem [Excel mẫu](mau-lich-lam-viec.xlsx) được tạo qua luồng đăng ký và xuất trên dữ liệu kiểm thử.
 

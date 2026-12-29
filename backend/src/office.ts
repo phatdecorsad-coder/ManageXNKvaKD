@@ -253,11 +253,23 @@ export class OfficeService{
 
   return this.db.$transaction(async tx=>{
    await fence(tx);
+   // An active department with no locations still needs a quota key. Never
+   // reactivate an archived site or bypass a configured attendance geofence.
+   if(capacity>0){
+    const empty=await tx.officeDepartment.findMany({
+     where:{active:true,locations:{none:{}}},select:{id:true},
+    });
+    if(empty.length){
+     await tx.officeLocation.createMany({data:empty.map(({id})=>({
+      departmentId:id,code:'DEPARTMENT_SCHEDULE',name:'Lịch phòng ban',address:'',active:true,
+     })),skipDuplicates:true});
+    }
+   }
    const departments=await tx.officeDepartment.findMany({
     where:{active:true},select:{name:true,locations:{where:{active:true},select:{id:true,name:true}}},
    });
    const locations=departments.flatMap(department=>department.locations.map(location=>({...location,department:department.name})));
-   if(!locations.length)throw new BadRequestException('Chưa có địa điểm đang hoạt động để thiết lập hạn mức.');
+   if(!locations.length)throw new BadRequestException('Không có phòng ban đủ điều kiện để thiết lập hạn mức. Kiểm tra trạng thái phòng ban và địa điểm đã ngừng hoạt động.');
    const locationIds=locations.map(location=>location.id);
    const shifts=await tx.officeShift.findMany({
     where:{locationId:{in:locationIds},startsAt:{gte:bounds(startDay).start,lt:bounds(endDay).start}},
