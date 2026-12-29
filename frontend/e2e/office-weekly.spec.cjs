@@ -76,6 +76,12 @@ test('weekly schedule opens on its own URL and exports the selected work locatio
  await expect(page.getByRole('row',{name:/Nguyễn Văn Mẫu/})).toBeVisible();
  await page.getByRole('combobox',{name:'Phòng ban',exact:true}).selectOption(department.id);
  await page.getByLabel('Ngày xem').fill(date);
+ await page.getByRole('button',{name:'Quản trị lịch',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Thiết lập hạn mức',exact:true})).toBeEnabled();
+ await expect(page.getByRole('button',{name:'Lịch sử chốt lịch'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Thêm / sửa địa điểm'})).toHaveCount(0);
+ await expect(page.getByRole('combobox',{name:'Địa điểm',exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'Ẩn quản trị lịch',exact:true}).click();
  await page.getByRole('button',{name:'Thiết lập hạn mức toàn công ty'}).click();
  const quotaDialog=page.getByRole('dialog',{name:'Thiết lập hạn mức toàn công ty'});
  await quotaDialog.getByLabel('Số chỗ mỗi ngày, mỗi địa điểm').fill('5');

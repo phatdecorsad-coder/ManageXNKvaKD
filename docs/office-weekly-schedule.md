@@ -9,7 +9,7 @@ Vào **Quản lý văn phòng → Lịch làm việc**. Mỗi phân hệ văn ph
 | Xem ca | Mọi phòng ban | Phòng ban phụ trách | Ca của mình và số lượng tổng hợp |
 | Thêm, sửa ca | Mọi phòng ban | Phòng ban phụ trách khi lịch mở | Ca của mình khi lịch mở và chưa bắt đầu |
 | Hủy ca đã chốt | Có | Phòng ban phụ trách | Không |
-| Thiết lập địa điểm và hạn mức | Có | Phòng ban phụ trách khi lịch mở đối với hạn mức | Không |
+| Thiết lập hạn mức | Có | Phòng ban phụ trách khi lịch mở | Không |
 | Chốt tuần, xem lịch sử chốt, xuất Excel | Có | Phòng ban phụ trách | Không |
 | Mở lại tuần | Có | Không | Không |
 
@@ -17,9 +17,9 @@ Ca đã liên kết chấm công hoặc kỳ lương đã khóa vẫn được b
 
 ## Thao tác
 
-1. Chọn phòng ban, địa điểm và ngày trong tuần hoặc tháng cần xem. Bấm **Đăng ký** để mở form. Có thể tích nhiều ngày cùng giờ làm và nghỉ.
+1. Chọn phòng ban và ngày trong tuần hoặc tháng cần xem. Nếu chỉ có một địa điểm đang hoạt động, hệ thống tự chọn. Nếu có nhiều địa điểm, chọn địa điểm ở đầu trang. Trang lịch không còn biểu mẫu thêm hoặc sửa địa điểm. Bấm **Đăng ký** để mở form. Có thể tích nhiều ngày cùng giờ làm và nghỉ.
 2. Quản lý chọn nhân viên đã duyệt. Kiểm tra giờ dự kiến, chọn qua ngày khi cần và xác nhận. Nếu có ngày thất bại, form giữ lại những ngày đó để sửa.
-3. Mở **Quản trị hạn mức và địa điểm** để đặt quota cho ngày hiện tại hoặc các ngày đã tích, chốt tuần, mở lại hoặc xem lịch sử chốt.
+3. Mở **Quản trị lịch** để đặt quota cho ngày hiện tại hoặc các ngày đã tích, chốt tuần, mở lại hoặc xem lịch sử chốt.
 4. Chọn **Tổng hợp tuần** để xem ca theo nhân viên. **Xuất Excel lịch đăng ký** hỗ trợ tuần hoặc khoảng 1–31 ngày tại địa điểm đã chọn. File gồm Tổng hợp, Chi tiết và Số lượng. Xem [Excel mẫu](mau-lich-lam-viec.xlsx) được tạo qua luồng đăng ký và xuất trên dữ liệu kiểm thử.
 
 ## API và phát hành
