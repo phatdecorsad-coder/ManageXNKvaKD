@@ -85,11 +85,26 @@ test('weekly schedule opens on its own URL and exports the selected work locatio
 
  await page.getByRole('button',{name:'Đăng ký',exact:true}).nth((new Date(date).getUTCDay()+6)%7).click();
  const dialog=page.getByRole('dialog',{name:'Đăng ký lịch làm việc'});
+ await expect(dialog.getByRole('combobox',{name:'Địa điểm'})).toHaveCount(0);
+ await expect(dialog.getByRole('link',{name:'Xem Google Maps'})).toHaveCount(0);
  await dialog.getByRole('combobox',{name:'Nhân viên'}).selectOption(member.id);
  await dialog.getByLabel('Ghi chú').fill('Kiểm tra lịch dự kiến');
  await dialog.getByRole('button',{name:'Đăng ký 1 ngày'}).click();
  await expect(dialog).toHaveCount(0);
- await expect(page.getByText(/Nguyễn Văn Mẫu · 001/)).toBeVisible();
+ await page.getByRole('button',{name:/Nguyễn Văn Mẫu · 001/}).click();
+ const details=page.getByRole('dialog',{name:'Chi tiết ca làm việc'});
+ await expect(details.getByText(/Văn phòng/)).toBeVisible();
+ await details.getByRole('button',{name:'Sửa lịch'}).click();
+ const edit=page.getByRole('dialog',{name:'Sửa lịch làm việc'});
+ await expect(edit.getByRole('combobox',{name:'Địa điểm'})).toHaveCount(0);
+ await expect(edit.getByRole('link',{name:'Xem Google Maps'})).toHaveCount(0);
+ await edit.getByLabel('Ghi chú').fill('Cập nhật lịch dự kiến');
+ const saved=page.waitForResponse(res=>res.url().endsWith('/office/shifts')&&res.request().method()==='POST');
+ await edit.getByRole('button',{name:'Lưu thay đổi'}).click();
+ const response=await saved;
+ expect(response.ok()).toBeTruthy();
+ expect(await response.json()).toMatchObject({locationId:location.id,note:'Cập nhật lịch dự kiến'});
+ await expect(edit).toHaveCount(0);
 
  await page.getByRole('button',{name:'Xuất Excel lịch đăng ký'}).click();
  const downloading=page.waitForEvent('download');
@@ -99,6 +114,7 @@ test('weekly schedule opens on its own URL and exports the selected work locatio
  await book.xlsx.readFile(await file.path());
  expect(book.worksheets.map(sheet=>sheet.name)).toEqual(['Tổng hợp','Chi tiết','Số lượng']);
  expect(book.getWorksheet('Chi tiết').getCell('B3').value).toBe('001');
+ expect(book.getWorksheet('Chi tiết').getCell('E3').value).toBe('Văn phòng');
  expect(book.getWorksheet('Chi tiết').getCell('K3').value).toBe(8);
  await page.getByRole('combobox',{name:'Phòng ban',exact:true}).selectOption('');
  await page.getByLabel('Ngày xem').fill(date);
